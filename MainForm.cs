@@ -10,7 +10,6 @@ namespace Parking_System
         public mainForm()
         {
             InitializeComponent();
-            DatabaseTest.TestConnection();
             menuEntry.Click += (s, e) => new EntryExitFrom().Show();
             menuTickets.Click += (s, e) => new TicketsForm().Show();
             menuReports.Click += (s, e) => new ReportForm().Show();
