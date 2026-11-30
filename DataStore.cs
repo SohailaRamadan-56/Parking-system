@@ -42,9 +42,9 @@ namespace Parking_System
     {
         public static List<Vehicle> Vehicles = new List<Vehicle>
         {
-            new Vehicle { Plate = "ABC 1234", Owner = "Ahmed Ali", Phone = "01012345678", Type = "Car" },
-            new Vehicle { Plate = "XYZ 5678", Owner = "Sara Hassan", Phone = "01198765432", Type = "Motorbike" },
-            new Vehicle { Plate = "KLM 9012", Owner = "Omar Khaled", Phone = "01234567890", Type = "Car" },
+            new Vehicle { Plate = "ABC 1234", Owner = "Ahmed ", Phone = "01012345678", Type = "Car" },
+            new Vehicle { Plate = "XYZ 5678", Owner = "Sara ", Phone = "01198765432", Type = "Motorbike" },
+            new Vehicle { Plate = "KLM 9012", Owner = "Omar ", Phone = "01234567890", Type = "Car" },
         };
 
         public static List<Slot> Slots = new List<Slot>();
