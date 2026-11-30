@@ -11,6 +11,6 @@ internal static class Program
 
         DataStore.LoadData();
 
-        Application.Run(new LoginForm());
+        Application.Run(new mainForm());
     }
 }
