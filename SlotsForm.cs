@@ -4,11 +4,14 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using static System.Windows.Forms.VisualStyles.VisualStyleElement;
+using Microsoft.Data.SqlClient;
+using System.Collections.Generic;
 
 namespace Parking_System
 {
     public partial class SlotsForm : Form
     {
+        private List<Slot> slots = new List<Slot>();
         public SlotsForm()
         {
             InitializeComponent();
@@ -123,42 +126,71 @@ namespace Parking_System
         private void LoadSlotsTable()
         {
             dgv.Rows.Clear();
+            slots.Clear();
 
-            string search = txtSearch.Text.Trim().ToLower();
-            string selectedZone = cmbZoneFilter.Text;
-            string selectedStatus = cmdStatus.Text;
-
-            foreach (Slot slot in DataStore.Slots)
+            try
             {
-                if (search != "" &&
-                    !slot.Number.ToLower().Contains(search))
+                string query = @"
+            SELECT SlotNumber, Zone, Status
+            FROM Slots
+            ORDER BY Zone, SlotNumber";
+
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
                 {
-                    continue;
+                    connection.Open();
+
+                    using (SqlCommand command = new SqlCommand(query, connection))
+                    using (SqlDataReader reader = command.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            Slot slot = new Slot
+                            {
+                                Number = reader["SlotNumber"].ToString()!,
+                                Zone = reader["Zone"].ToString()!,
+                                Status = reader["Status"].ToString()!
+                            };
+
+                            slots.Add(slot);
+                        }
+                    }
                 }
 
-                if (selectedZone != "All" &&
-                    selectedZone != "" &&
-                    slot.Zone != selectedZone)
+                string search = txtSearch.Text.Trim().ToLower();
+                string selectedZone = cmbZoneFilter.Text;
+                string selectedStatus = cmdStatus.Text;
+
+                foreach (Slot slot in slots)
                 {
-                    continue;
+                    if (search != "" &&
+                        !slot.Number.ToLower().Contains(search))
+                        continue;
+
+                    if (selectedZone != "All" &&
+                        selectedZone != "" &&
+                        slot.Zone != selectedZone)
+                        continue;
+
+                    if (selectedStatus != "All" &&
+                        selectedStatus != "" &&
+                        slot.Status != selectedStatus)
+                        continue;
+
+                    dgv.Rows.Add(
+                        slot.Number,
+                        slot.Zone,
+                        slot.Status
+                    );
                 }
 
-                if (selectedStatus != "All" &&
-                    selectedStatus != "" &&
-                    slot.Status != selectedStatus)
-                {
-                    continue;
-                }
-
-                dgv.Rows.Add(
-                    slot.Number,
-                    slot.Zone,
-                    slot.Status
-                );
+                pnlParking.Invalidate();
             }
-
-            pnlParking.Invalidate();
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Database Error");
+            }
         }
+
 
 
         private void PnlParking_Paint(object? sender, PaintEventArgs e)
@@ -167,108 +199,89 @@ namespace Parking_System
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Color.White);
 
-            using Font titleFont =
-                new Font("Segoe UI", 13, FontStyle.Bold);
+            using Font titleFont = new Font("Segoe UI", 13, FontStyle.Bold);
+            using Font slotFont = new Font("Segoe UI", 8, FontStyle.Bold);
 
-            using Font slotFont =
-                new Font("Segoe UI", 8, FontStyle.Bold);
+            using Brush titleBrush = new SolidBrush(Color.FromArgb(36, 52, 71));
+            using Brush freeBrush = new SolidBrush(Color.FromArgb(220, 243, 228));
+            using Brush occupiedBrush = new SolidBrush(Color.FromArgb(252, 225, 222));
 
-            using Brush titleBrush =
-                new SolidBrush(Color.FromArgb(36, 52, 71));
+            using Pen freePen = new Pen(Color.FromArgb(55, 145, 90), 2);
+            using Pen occupiedPen = new Pen(Color.FromArgb(220, 90, 75), 2);
 
-            using Brush freeBrush =
-                new SolidBrush(Color.FromArgb(220, 243, 228));
-
-            using Brush occupiedBrush =
-                new SolidBrush(Color.FromArgb(252, 225, 222));
-
-            using Pen freePen =
-                new Pen(Color.FromArgb(55, 145, 90), 2);
-
-            using Pen occupiedPen =
-                new Pen(Color.FromArgb(220, 90, 75), 2);
-
-            using Brush freeText =
-                new SolidBrush(Color.FromArgb(35, 110, 65));
-
-            using Brush occupiedText =
-                new SolidBrush(Color.FromArgb(170, 55, 45));
+            using Brush freeText = new SolidBrush(Color.FromArgb(35, 110, 65));
+            using Brush occupiedText = new SolidBrush(Color.FromArgb(170, 55, 45));
 
             g.DrawString("Parking Layout", titleFont, titleBrush, 20, 15);
+            string search = txtSearch.Text.Trim().ToLower();
+            string selectedZone = cmbZoneFilter.Text;
+            string selectedStatus = cmdStatus.Text;
 
-            g.DrawString("Zone A", titleFont, titleBrush, 20, 55);
-            g.DrawString("Zone B", titleFont, titleBrush, 20, 270);
+            var filteredSlots = slots
+                .Where(s => search == "" ||
+                            s.Number.ToLower().Contains(search))
+                .Where(s => selectedZone == "All" ||
+                            s.Zone == selectedZone)
+                .Where(s => selectedStatus == "All" ||
+                            s.Status == selectedStatus)
+                .ToList();
 
-            DrawZone(
-                g,
-                "A",
-                20,
-                90,
-                freeBrush,
-                occupiedBrush,
-                freePen,
-                occupiedPen,
-                slotFont,
-                freeText,
-                occupiedText);
+            if (selectedZone == "All" || selectedZone == "A")
+            {
+                g.DrawString("Zone A", titleFont, titleBrush, 20, 55);
 
-            DrawZone(
-                g,
-                "B",
-                20,
-                305,
-                freeBrush,
-                occupiedBrush,
-                freePen,
-                occupiedPen,
-                slotFont,
-                freeText,
-                occupiedText);
+                DrawZone(
+                    g, filteredSlots.Where(s => s.Zone == "A").ToList(),
+                    20, 85, freeBrush, occupiedBrush,
+                    freePen, occupiedPen, slotFont,
+                    freeText, occupiedText);
+            }
 
+            if (selectedZone == "All" || selectedZone == "B")
+            {
+                int zoneBY = selectedZone == "All" ? 270 : 85;
 
-            int legendY = pnlParking.Height - 45;
+                g.DrawString("Zone B", titleFont, titleBrush, 20, zoneBY - 30);
+
+                DrawZone(
+                    g, filteredSlots.Where(s => s.Zone == "B").ToList(),
+                    20, zoneBY, freeBrush, occupiedBrush,
+                    freePen, occupiedPen, slotFont,
+                    freeText, occupiedText);
+            }
+
+            int legendY = pnlParking.Height - 35;
 
             g.FillRectangle(freeBrush, 25, legendY, 20, 18);
             g.DrawRectangle(freePen, 25, legendY, 20, 18);
-
-            g.DrawString(
-                "Free",
-                slotFont,
-                freeText,
-                52,
-                legendY + 2);
+            g.DrawString("Free", slotFont, freeText, 52, legendY + 2);
 
             g.FillRectangle(occupiedBrush, 120, legendY, 20, 18);
             g.DrawRectangle(occupiedPen, 120, legendY, 20, 18);
-
-            g.DrawString(
-                "Occupied",
-                slotFont,
-                occupiedText,
-                147,
-                legendY + 2);
+            g.DrawString("Occupied", slotFont, occupiedText, 147, legendY + 2);
         }
 
 
-        private void DrawZone(
-            Graphics g,
-            string zone,
-            int startX,
-            int startY,
-            Brush freeBrush,
-            Brush occupiedBrush,
-            Pen freePen,
-            Pen occupiedPen,
-            Font slotFont,
-            Brush freeText,
-            Brush occupiedText)
+
+
+    private void DrawZone(
+    Graphics g,
+    List<Slot> zoneSlots,
+    int startX,
+    int startY,
+    Brush freeBrush,
+    Brush occupiedBrush,
+    Pen freePen,
+    Pen occupiedPen,
+    Font slotFont,
+    Brush freeText,
+    Brush occupiedText)
         {
             int slotWidth = 75;
-            int slotHeight = 65;
+            int slotHeight = 48;
             int gap = 12;
 
-            var zoneSlots = DataStore.Slots
-                .Where(s => s.Zone == zone)
+            zoneSlots = zoneSlots
                 .OrderBy(s => s.Number)
                 .ToList();
 
@@ -280,7 +293,7 @@ namespace Parking_System
                 int column = i % 4;
 
                 int x = startX + column * (slotWidth + gap);
-                int y = startY + row * (slotHeight + 12);
+                int y = startY + row * (slotHeight + 10);
 
                 bool occupied = slot.Status == "Occupied";
 
@@ -288,15 +301,14 @@ namespace Parking_System
                 Pen border = occupied ? occupiedPen : freePen;
                 Brush text = occupied ? occupiedText : freeText;
 
-                Rectangle rect = new Rectangle(
-                    x, y, slotWidth, slotHeight);
+                Rectangle rect = new Rectangle(x, y, slotWidth, slotHeight);
 
                 g.FillRectangle(fill, rect);
                 g.DrawRectangle(border, rect);
 
                 if (occupied)
                 {
-                    DrawCar(g, x + 23, y + 7);
+                    DrawCar(g, x + 23, y + 3);
                 }
 
                 StringFormat format = new StringFormat
@@ -309,22 +321,21 @@ namespace Parking_System
                     slot.Number,
                     slotFont,
                     text,
-                    new RectangleF(x, y + 35, slotWidth, 25),
+                    new RectangleF(x, y + 27, slotWidth, 18),
                     format);
+
+                format.Dispose();
             }
         }
 
+
         private void DrawCar(Graphics g, int x, int y)
         {
-            using Brush carBrush =
-                new SolidBrush(Color.FromArgb(36, 52, 71));
+            using Brush carBrush =new SolidBrush(Color.FromArgb(36, 52, 71));
 
-            using Brush windowBrush =
-                new SolidBrush(Color.LightBlue);
+            using Brush windowBrush = new SolidBrush(Color.LightBlue);
 
-            using Brush wheelBrush =
-                new SolidBrush(Color.FromArgb(45, 45, 45));
-
+            using Brush wheelBrush = new SolidBrush(Color.FromArgb(45, 45, 45));
 
             g.FillRectangle(carBrush, x, y + 7, 30, 15);
 

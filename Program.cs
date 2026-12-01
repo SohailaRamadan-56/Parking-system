@@ -8,9 +8,6 @@ internal static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
-
-        DataStore.LoadData();
-
         Application.Run(new mainForm());
     }
 }

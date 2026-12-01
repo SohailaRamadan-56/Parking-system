@@ -5,6 +5,7 @@ using System.Windows.Forms;
 using System.IO;
 using System.Text;
 using System.Collections.Generic;
+using Microsoft.Data.SqlClient;
 
 namespace Parking_System
 {
@@ -117,58 +118,102 @@ namespace Parking_System
 
             if (fromDate >= toDate)
             {
-                MessageBox.Show( "The From date must be before or equal to the To date.","Invalid Date Range",
+                MessageBox.Show(
+                    "The From date must be before or equal to the To date.",
+                    "Invalid Date Range",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
 
                 return;
             }
-            List<Ticket> filteredTickets = DataStore.Tickets
-                .Where(t =>t.EntryTime >= fromDate && t.EntryTime < toDate).ToList();
 
-            List<Ticket> completedTickets = filteredTickets
-                .Where(t => t.ExitTime != null)
-                .ToList();
-
-            decimal totalRevenue = completedTickets.Sum(t => t.Fee);
-
-            int exitedCars = completedTickets.Count;
-
-            double averageHours = 0;
-
-            if (completedTickets.Count > 0)
+            try
             {
-                averageHours = completedTickets
-                    .Average(t => (t.ExitTime!.Value - t.EntryTime).TotalHours);
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
+                {
+                    connection.Open();
+
+                    string reportQuery = @"
+                SELECT
+                    COUNT(CASE WHEN ExitTime IS NOT NULL THEN 1 END) AS ExitedCars,
+                    ISNULL(SUM(CASE WHEN ExitTime IS NOT NULL THEN Fee ELSE 0 END), 0) AS TotalRevenue,
+                    ISNULL(
+                        AVG(
+                            CASE
+                                WHEN ExitTime IS NOT NULL
+                                THEN CAST(DATEDIFF(MINUTE, EntryTime, ExitTime) AS FLOAT) / 60
+                            END
+                        ), 0
+                    ) AS AverageHours
+                FROM Tickets
+                WHERE EntryTime >= @FromDate
+                AND EntryTime < @ToDate";
+
+                    decimal totalRevenue;
+                    int exitedCars;
+                    double averageHours;
+
+                    using (SqlCommand command = new SqlCommand(reportQuery, connection))
+                    {
+                        command.Parameters.AddWithValue("@FromDate", fromDate);
+                        command.Parameters.AddWithValue("@ToDate", toDate);
+
+                        using (SqlDataReader reader = command.ExecuteReader())
+                        {
+                            reader.Read();
+
+                            exitedCars = Convert.ToInt32(reader["ExitedCars"]);
+                            totalRevenue = Convert.ToDecimal(reader["TotalRevenue"]);
+                            averageHours = Convert.ToDouble(reader["AverageHours"]);
+                        }
+                    }
+
+                    string slotsQuery = @"
+                SELECT
+                    COUNT(*) AS TotalSlots,
+                    SUM(CASE WHEN Status = 'Occupied' THEN 1 ELSE 0 END) AS OccupiedSlots
+                FROM Slots";
+
+                    int totalSlots;
+                    int occupiedSlots;
+
+                    using (SqlCommand command = new SqlCommand(slotsQuery, connection))
+                    using (SqlDataReader reader = command.ExecuteReader())
+                    {
+                        reader.Read();
+
+                        totalSlots = Convert.ToInt32(reader["TotalSlots"]);
+                        occupiedSlots = Convert.ToInt32(reader["OccupiedSlots"]);
+                    }
+
+                    int averageWholeHours = (int)averageHours;
+                    int averageMinutes = (int)((averageHours - averageWholeHours) * 60);
+
+                    double occupancyPercentage = totalSlots > 0
+                        ? (double)occupiedSlots / totalSlots * 100
+                        : 0;
+
+                    lblNumRevenue.Text = totalRevenue.ToString("0.00") + " EGP";
+                    lblNumCars.Text = exitedCars.ToString();
+                    lblAverageStay.Text = averageWholeHours + "h " + averageMinutes + "m";
+
+                    lblOccupancynow.Text =
+                        occupiedSlots + " / " + totalSlots +
+                        " (" + occupancyPercentage.ToString("0.0") + "%)";
+
+                    LoadReportTableFromDatabase(fromDate, toDate);
+                }
+
+                pnlChart1.Invalidate();
+                pnlChart2.Invalidate();
             }
-
-            int averageWholeHours = (int)averageHours;
-            int averageMinutes = (int)((averageHours - averageWholeHours) * 60);
-
-            int occupiedSlots = DataStore.Slots
-                .Count(s => s.Status == "Occupied");
-
-            int totalSlots = DataStore.Slots.Count;
-
-            double occupancyPercentage = totalSlots > 0
-                ? (double)occupiedSlots / totalSlots * 100
-                : 0;
-
-            lblNumRevenue.Text = totalRevenue.ToString("0.00") + " EGP";
-
-            lblNumCars.Text = exitedCars.ToString();
-
-            lblAverageStay.Text = averageWholeHours + "h " + averageMinutes + "m";
-
-            lblOccupancynow.Text = occupiedSlots + " / " + totalSlots + " (" + occupancyPercentage.ToString("0.0") + "%)";
-
-            LoadReportTable(filteredTickets);
-
-            pnlChart1.Invalidate();
-            pnlChart2.Invalidate();
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Database Error");
+            }
         }
 
-        private void LoadReportTable(List<Ticket> tickets)
+        private void LoadReportTableFromDatabase(DateTime fromDate, DateTime toDate)
         {
             dgvReports.Rows.Clear();
             dgvReports.Columns.Clear();
@@ -182,36 +227,80 @@ namespace Parking_System
             dgvReports.Columns.Add("colFee", "Fee");
             dgvReports.Columns.Add("colStatus", "Status");
 
-            foreach (Ticket ticket in tickets)
+            string query = @"
+        SELECT
+            t.TicketId,
+            v.Plate,
+            s.SlotNumber,
+            t.EntryTime,
+            t.ExitTime,
+            t.Fee
+        FROM Tickets t
+        INNER JOIN Vehicles v ON t.VehicleId = v.VehicleId
+        INNER JOIN Slots s ON t.SlotId = s.SlotId
+        WHERE t.EntryTime >= @FromDate
+        AND t.EntryTime < @ToDate
+        ORDER BY t.EntryTime DESC";
+
+            using (SqlConnection connection = DatabaseHelper.GetConnection())
             {
-                string exitTime = ticket.ExitTime.HasValue
-                    ? ticket.ExitTime.Value.ToString("g")
-                    : "Still Inside";
+                connection.Open();
 
-                TimeSpan duration = ticket.ExitTime.HasValue
-                    ? ticket.ExitTime.Value - ticket.EntryTime
-                    : DateTime.Now - ticket.EntryTime;
+                using (SqlCommand command = new SqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@FromDate", fromDate);
+                    command.Parameters.AddWithValue("@ToDate", toDate);
 
-                string durationText =
-                    ((int)duration.TotalHours) + "h " +
-                    duration.Minutes + "m";
+                    using (SqlDataReader reader = command.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            int ticketId = Convert.ToInt32(reader["TicketId"]);
 
-                string status = ticket.ExitTime == null
-                    ? "Active"
-                    : "Completed";
+                            string plate = reader["Plate"].ToString()!;
+                            string slotNumber = reader["SlotNumber"].ToString()!;
 
-                dgvReports.Rows.Add(
-                    ticket.Id,
-                    ticket.Plate,
-                    ticket.SlotNumber,
-                    ticket.EntryTime.ToString("g"),
-                    exitTime,
-                    durationText,
-                    ticket.Fee.ToString("0.00") + " EGP",
-                    status
-                );
+                            DateTime entryTime =
+                                Convert.ToDateTime(reader["EntryTime"]);
+
+                            DateTime? exitTime = reader["ExitTime"] == DBNull.Value
+                                ? null
+                                : Convert.ToDateTime(reader["ExitTime"]);
+
+                            decimal fee = Convert.ToDecimal(reader["Fee"]);
+
+                            TimeSpan duration = exitTime.HasValue
+                                ? exitTime.Value - entryTime
+                                : DateTime.Now - entryTime;
+
+                            string durationText =
+                                ((int)duration.TotalHours) + "h " +
+                                duration.Minutes + "m";
+
+                            string exitText = exitTime.HasValue
+                                ? exitTime.Value.ToString("g")
+                                : "Still Inside";
+
+                            string status = exitTime.HasValue
+                                ? "Completed"
+                                : "Active";
+
+                            dgvReports.Rows.Add(
+                                ticketId,
+                                plate,
+                                slotNumber,
+                                entryTime.ToString("g"),
+                                exitText,
+                                durationText,
+                                fee.ToString("0.00") + " EGP",
+                                status
+                            );
+                        }
+                    }
+                }
             }
         }
+
 
         private void PnlChart1_Paint(object? sender, PaintEventArgs e)
         {
@@ -223,29 +312,60 @@ namespace Parking_System
             DateTime fromDate = dtpFrom.Value.Date;
             DateTime toDate = dtpTo.Value.Date.AddDays(1);
 
-            var dailyRevenue = DataStore.Tickets
-                .Where(t =>
-                    t.ExitTime != null &&
-                    t.EntryTime >= fromDate &&
-                    t.EntryTime < toDate)
-                .GroupBy(t => t.EntryTime.Date)
-                .OrderBy(g => g.Key)
-                .Select(g => new
-                {
-                    Date = g.Key,
-                    Revenue = g.Sum(t => t.Fee)
-                })
-                .ToList();
+            List<string> labels = new List<string>();
+            List<double> values = new List<double>();
 
-            DrawChart(
-                e.Graphics,
-                pnlChart1.ClientRectangle,
-                dailyRevenue.Select(x => x.Date.ToString("dd/MM")).ToList(),
-                dailyRevenue.Select(x => (double)x.Revenue).ToList(),
-                "Daily Revenue (EGP)",
-                Color.SteelBlue
-            );
+            string query = @"
+        SELECT
+            CAST(EntryTime AS DATE) AS ReportDate,
+            SUM(Fee) AS Revenue
+        FROM Tickets
+        WHERE ExitTime IS NOT NULL
+        AND EntryTime >= @FromDate
+        AND EntryTime < @ToDate
+        GROUP BY CAST(EntryTime AS DATE)
+        ORDER BY ReportDate";
+
+            try
+            {
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
+                {
+                    connection.Open();
+
+                    using (SqlCommand command = new SqlCommand(query, connection))
+                    {
+                        command.Parameters.AddWithValue("@FromDate", fromDate);
+                        command.Parameters.AddWithValue("@ToDate", toDate);
+
+                        using (SqlDataReader reader = command.ExecuteReader())
+                        {
+                            while (reader.Read())
+                            {
+                                DateTime date = Convert.ToDateTime(reader["ReportDate"]);
+                                double revenue = Convert.ToDouble(reader["Revenue"]);
+
+                                labels.Add(date.ToString("dd/MM"));
+                                values.Add(revenue);
+                            }
+                        }
+                    }
+                }
+
+                DrawChart(
+                    e.Graphics,
+                    pnlChart1.ClientRectangle,
+                    labels,
+                    values,
+                    "Daily Revenue (EGP)",
+                    Color.SteelBlue
+                );
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Chart Database Error");
+            }
         }
+
 
         private void PnlChart2_Paint(object? sender, PaintEventArgs e)
         {
@@ -257,29 +377,60 @@ namespace Parking_System
             DateTime fromDate = dtpFrom.Value.Date;
             DateTime toDate = dtpTo.Value.Date.AddDays(1);
 
-            var dailyExits = DataStore.Tickets
-                .Where(t =>
-                    t.ExitTime != null &&
-                    t.ExitTime.Value >= fromDate &&
-                    t.ExitTime.Value < toDate)
-                .GroupBy(t => t.ExitTime!.Value.Date)
-                .OrderBy(g => g.Key)
-                .Select(g => new
-                {
-                    Date = g.Key,
-                    Count = g.Count()
-                })
-                .ToList();
+            List<string> labels = new List<string>();
+            List<double> values = new List<double>();
 
-            DrawChart(
-                e.Graphics,
-                pnlChart2.ClientRectangle,
-                dailyExits.Select(x => x.Date.ToString("dd/MM")).ToList(),
-                dailyExits.Select(x => (double)x.Count).ToList(),
-                "Daily Exits",
-                Color.SeaGreen
-            );
+            string query = @"
+        SELECT
+            CAST(ExitTime AS DATE) AS ReportDate,
+            COUNT(*) AS ExitCount
+        FROM Tickets
+        WHERE ExitTime IS NOT NULL
+        AND ExitTime >= @FromDate
+        AND ExitTime < @ToDate
+        GROUP BY CAST(ExitTime AS DATE)
+        ORDER BY ReportDate";
+
+            try
+            {
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
+                {
+                    connection.Open();
+
+                    using (SqlCommand command = new SqlCommand(query, connection))
+                    {
+                        command.Parameters.AddWithValue("@FromDate", fromDate);
+                        command.Parameters.AddWithValue("@ToDate", toDate);
+
+                        using (SqlDataReader reader = command.ExecuteReader())
+                        {
+                            while (reader.Read())
+                            {
+                                DateTime date = Convert.ToDateTime(reader["ReportDate"]);
+                                double count = Convert.ToDouble(reader["ExitCount"]);
+
+                                labels.Add(date.ToString("dd/MM"));
+                                values.Add(count);
+                            }
+                        }
+                    }
+                }
+
+                DrawChart(
+                    e.Graphics,
+                    pnlChart2.ClientRectangle,
+                    labels,
+                    values,
+                    "Daily Exits",
+                    Color.SeaGreen
+                );
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Chart Database Error");
+            }
         }
+
 
         private void DrawChart(
             Graphics graphics,

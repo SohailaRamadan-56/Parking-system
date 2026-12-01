@@ -2,6 +2,7 @@
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
+using Microsoft.Data.SqlClient;
 
 namespace Parking_System
 {
@@ -119,21 +120,57 @@ namespace Parking_System
 
         private void LoadDashboard()
         {
-   
-            int totalSlots = DataStore.Slots.Count;
+            try
+            {
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
+                {
+                    connection.Open();
+                    string slotsQuery = @"
+                SELECT
+                    COUNT(*) AS TotalSlots,
+                    SUM(CASE WHEN Status = 'Occupied' THEN 1 ELSE 0 END) AS OccupiedSlots,
+                    SUM(CASE WHEN Status = 'Free' THEN 1 ELSE 0 END) AS FreeSlots
+                FROM Slots";
 
-            int occupiedSlots = DataStore.Slots.Count( s => s.Status == "Occupied");
+                    int totalSlots;
+                    int occupiedSlots;
+                    int freeSlots;
 
-            int freeSlots = DataStore.Slots.Count( s => s.Status == "Free");
+                    using (SqlCommand command = new SqlCommand(slotsQuery, connection))
+                    using (SqlDataReader reader = command.ExecuteReader())
+                    {
+                        reader.Read();
 
-            decimal revenue = DataStore.Tickets
-                .Where(t => t.ExitTime != null)
-                .Sum(t => t.Fee);
+                        totalSlots = Convert.ToInt32(reader["TotalSlots"]);
+                        occupiedSlots = Convert.ToInt32(reader["OccupiedSlots"]);
+                        freeSlots = Convert.ToInt32(reader["FreeSlots"]);
+                    }
 
-            lblNumSlot.Text = totalSlots.ToString();
-            lblNumOccupied.Text = occupiedSlots.ToString();
-            lblNumFree.Text = freeSlots.ToString();
-            lblNumRevenue.Text = revenue.ToString("N2") + " EGP";
+                    string revenueQuery = @"
+                SELECT ISNULL(SUM(Fee), 0)
+                FROM Tickets
+                WHERE ExitTime IS NOT NULL";
+
+                    decimal revenue;
+
+                    using (SqlCommand command = new SqlCommand(revenueQuery, connection))
+                    {
+                        revenue = Convert.ToDecimal(command.ExecuteScalar());
+                    }
+                    lblNumSlot.Text = totalSlots.ToString();
+                    lblNumOccupied.Text = occupiedSlots.ToString();
+                    lblNumFree.Text = freeSlots.ToString();
+                    lblNumRevenue.Text = revenue.ToString("N2") + " EGP";
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    ex.Message,
+                    "Dashboard Database Error",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
         }
 
         private void mainForm_Load(object sender, EventArgs e)

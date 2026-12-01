@@ -3,6 +3,7 @@ using System.Linq;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Text.RegularExpressions;
+using Microsoft.Data.SqlClient;
 
 namespace Parking_System
 {
@@ -149,27 +150,56 @@ namespace Parking_System
 
         private void LoadGrid()
         {
-            dgv.Rows.Clear();
-
-            string search = txtSearch.Text.Trim().ToLower();
-            string type = cmdFilter.Text;
-
-            foreach (Vehicle v in DataStore.Vehicles)
+            try
             {
-                if (search != "" &&
-                    !(v.Plate.ToLower().Contains(search) ||
-                      v.Owner.ToLower().Contains(search) ||
-                      v.Phone.Contains(search)))
-                {
-                    continue;
-                }
+                dgv.Rows.Clear();
 
-                if (type != "" && type != "All" && v.Type != type)
-                {
-                    continue;
-                }
+                string search = txtSearch.Text.Trim();
+                string type = cmdFilter.Text;
 
-                dgv.Rows.Add(v.Plate, v.Owner, v.Phone, v.Type);
+                string query = @"
+            SELECT Plate, Owner, Phone, Type
+            FROM Vehicles
+            WHERE
+                (@Search = ''
+                OR Plate LIKE @SearchPattern
+                OR Owner LIKE @SearchPattern
+                OR Phone LIKE @SearchPattern)
+                AND
+                (@Type = 'All' OR Type = @Type)";
+
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
+                {
+                    connection.Open();
+
+                    using (SqlCommand command = new SqlCommand(query, connection))
+                    {
+                        command.Parameters.AddWithValue("@Search", search);
+                        command.Parameters.AddWithValue("@SearchPattern", "%" + search + "%");
+                        command.Parameters.AddWithValue("@Type", type);
+
+                        using (SqlDataReader reader = command.ExecuteReader())
+                        {
+                            while (reader.Read())
+                            {
+                                dgv.Rows.Add(
+                                    reader["Plate"].ToString(),
+                                    reader["Owner"].ToString(),
+                                    reader["Phone"].ToString(),
+                                    reader["Type"].ToString()
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            catch (SqlException ex)
+            {
+                MessageBox.Show(ex.Message, "Database Error");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Error");
             }
         }
 
@@ -217,31 +247,59 @@ namespace Parking_System
                 return;
             }
 
-            string plate = txtPlate.Text.Trim().ToUpper();
+            string query = @"
+        INSERT INTO Vehicles (Plate, Owner, Phone, Type)
+        VALUES (@Plate, @Owner, @Phone, @Type)";
 
-            if (DataStore.Vehicles.Any(v => v.Plate == plate))
+            try
             {
-                MessageBox.Show(
-                    "A vehicle with this plate already exists.",
-                    "Duplicate");
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
+                {
+                    connection.Open();
 
-                return;
+                    using (SqlCommand command = new SqlCommand(query, connection))
+                    {
+                        command.Parameters.AddWithValue(
+                            "@Plate", txtPlate.Text.Trim().ToUpper());
+
+                        command.Parameters.AddWithValue(
+                            "@Owner", txtOwner.Text.Trim());
+
+                        command.Parameters.AddWithValue(
+                            "@Phone", txtPhone.Text.Trim());
+
+                        command.Parameters.AddWithValue(
+                            "@Type", cmdType.Text);
+
+                        int rowsAffected = command.ExecuteNonQuery();
+
+                        if (rowsAffected > 0)
+                        {
+                            MessageBox.Show("Vehicle saved successfully!");
+
+                            ClearFields();
+                            LoadGrid();
+                        }
+                    }
+                }
             }
-
-            DataStore.Vehicles.Add(new Vehicle
+            catch (SqlException ex)
             {
-                Plate = plate,
-                Owner = txtOwner.Text.Trim(),
-                Phone = txtPhone.Text.Trim(),
-                Type = cmdType.Text
-            });
-
-            DataStore.SaveData();
-
-            MessageBox.Show("Vehicle saved successfully!");
-
-            ClearFields();
-            LoadGrid();
+                if (ex.Number == 2627 || ex.Number == 2601)
+                {
+                    MessageBox.Show(
+                        "A vehicle with this plate already exists.",
+                        "Duplicate");
+                }
+                else
+                {
+                    MessageBox.Show(ex.Message, "Database Error");
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Error");
+            }
         }
 
         private void UpdateVehicle()
@@ -260,44 +318,104 @@ namespace Parking_System
                 return;
             }
 
-            Vehicle? v = DataStore.Vehicles
-                .FirstOrDefault(x => x.Plate == selectedPlate);
-
-            if (v == null)
-                return;
-
             string newPlate = txtPlate.Text.Trim().ToUpper();
 
-            if (newPlate != selectedPlate &&
-                DataStore.Vehicles.Any(x => x.Plate == newPlate))
+            try
             {
-                MessageBox.Show(
-                    "Another vehicle already has this plate.",
-                    "Duplicate");
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
+                {
+                    connection.Open();
 
-                return;
+                    // Check if another vehicle has the same plate
+                    string checkQuery = @"
+                SELECT COUNT(*)
+                FROM Vehicles
+                WHERE Plate = @NewPlate
+                AND Plate <> @OldPlate";
+
+                    using (SqlCommand checkCommand =
+                           new SqlCommand(checkQuery, connection))
+                    {
+                        checkCommand.Parameters.AddWithValue("@NewPlate", newPlate);
+                        checkCommand.Parameters.AddWithValue("@OldPlate", selectedPlate);
+
+                        int count = (int)checkCommand.ExecuteScalar();
+
+                        if (count > 0)
+                        {
+                            MessageBox.Show(
+                                "Another vehicle already has this plate.",
+                                "Duplicate");
+
+                            return;
+                        }
+                    }
+
+                    // Check parking history before changing the plate
+                    if (newPlate != selectedPlate)
+                    {
+                        string historyQuery = @"
+                    SELECT COUNT(*)
+                    FROM Tickets t
+                    INNER JOIN Vehicles v
+                    ON t.VehicleId = v.VehicleId
+                    WHERE v.Plate = @Plate";
+
+                        using (SqlCommand historyCommand =
+                               new SqlCommand(historyQuery, connection))
+                        {
+                            historyCommand.Parameters.AddWithValue("@Plate", selectedPlate);
+
+                            int historyCount = (int)historyCommand.ExecuteScalar();
+
+                            if (historyCount > 0)
+                            {
+                                MessageBox.Show(
+                                    "Cannot change the plate because this vehicle has parking history.");
+
+                                return;
+                            }
+                        }
+                    }
+
+                    // Update vehicle data
+                    string updateQuery = @"
+                UPDATE Vehicles
+                SET Plate = @NewPlate,
+                    Owner = @Owner,
+                    Phone = @Phone,
+                    Type = @Type
+                WHERE Plate = @OldPlate";
+
+                    using (SqlCommand command =
+                           new SqlCommand(updateQuery, connection))
+                    {
+                        command.Parameters.AddWithValue("@NewPlate", newPlate);
+                        command.Parameters.AddWithValue("@Owner", txtOwner.Text.Trim());
+                        command.Parameters.AddWithValue("@Phone", txtPhone.Text.Trim());
+                        command.Parameters.AddWithValue("@Type", cmdType.Text);
+                        command.Parameters.AddWithValue("@OldPlate", selectedPlate);
+
+                        int rowsAffected = command.ExecuteNonQuery();
+
+                        if (rowsAffected > 0)
+                        {
+                            MessageBox.Show("Vehicle updated successfully!");
+
+                            ClearFields();
+                            LoadGrid();
+                        }
+                    }
+                }
             }
-
-            if (newPlate != selectedPlate &&
-                DataStore.Tickets.Any(t => t.Plate == selectedPlate))
+            catch (SqlException ex)
             {
-                MessageBox.Show(
-                    "Cannot change the plate because this vehicle has parking history.");
-
-                return;
+                MessageBox.Show(ex.Message, "Database Error");
             }
-
-            v.Plate = newPlate;
-            v.Owner = txtOwner.Text.Trim();
-            v.Phone = txtPhone.Text.Trim();
-            v.Type = cmdType.Text;
-
-            DataStore.SaveData();
-
-            MessageBox.Show("Vehicle updated successfully!");
-
-            ClearFields();
-            LoadGrid();
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Error");
+            }
         }
 
         private void DeleteVehicle()
@@ -305,14 +423,6 @@ namespace Parking_System
             if (selectedPlate == "")
             {
                 MessageBox.Show("Select a vehicle from the list first.");
-                return;
-            }
-
-            if (DataStore.Tickets.Any(t => t.Plate == selectedPlate))
-            {
-                MessageBox.Show(
-                    "This vehicle has parking history, so it can't be deleted.");
-
                 return;
             }
 
@@ -325,14 +435,70 @@ namespace Parking_System
             if (result != DialogResult.Yes)
                 return;
 
-            DataStore.Vehicles.RemoveAll(v => v.Plate == selectedPlate);
+            try
+            {
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
+                {
+                    connection.Open();
 
-            DataStore.SaveData();
+                    // Check if vehicle has parking history
+                    string checkQuery = @"
+                SELECT COUNT(*)
+                FROM Tickets t
+                INNER JOIN Vehicles v
+                ON t.VehicleId = v.VehicleId
+                WHERE v.Plate = @Plate";
 
-            MessageBox.Show("Vehicle deleted successfully!");
+                    using (SqlCommand checkCommand =
+                           new SqlCommand(checkQuery, connection))
+                    {
+                        checkCommand.Parameters.AddWithValue("@Plate", selectedPlate);
 
-            ClearFields();
-            LoadGrid();
+                        int count = (int)checkCommand.ExecuteScalar();
+
+                        if (count > 0)
+                        {
+                            MessageBox.Show(
+                                "This vehicle has parking history, so it can't be deleted.");
+
+                            return;
+                        }
+                    }
+
+                    // Delete vehicle
+                    string deleteQuery = @"
+                DELETE FROM Vehicles
+                WHERE Plate = @Plate";
+
+                    using (SqlCommand command =
+                           new SqlCommand(deleteQuery, connection))
+                    {
+                        command.Parameters.AddWithValue("@Plate", selectedPlate);
+
+                        int rowsAffected = command.ExecuteNonQuery();
+
+                        if (rowsAffected > 0)
+                        {
+                            MessageBox.Show("Vehicle deleted successfully!");
+
+                            ClearFields();
+                            LoadGrid();
+                        }
+                        else
+                        {
+                            MessageBox.Show("Vehicle was not found.");
+                        }
+                    }
+                }
+            }
+            catch (SqlException ex)
+            {
+                MessageBox.Show(ex.Message, "Database Error");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Error");
+            }
         }
 
         private void ClearFields()

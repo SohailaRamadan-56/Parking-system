@@ -2,6 +2,7 @@
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
+using Microsoft.Data.SqlClient;
 
 namespace Parking_System
 {
@@ -29,6 +30,13 @@ namespace Parking_System
 
             dtpFrom.Value = DateTime.Today.AddDays(-30);
             dtpTo.Value = DateTime.Today;
+
+            textBox1.TextChanged += (s, e) => LoadTickets();
+
+            cmdStatus.SelectedIndexChanged += (s, e) => LoadTickets();
+
+            dtpFrom.ValueChanged += (s, e) => LoadTickets();
+            dtpTo.ValueChanged += (s, e) => LoadTickets();
 
             Activated += (s, e) => LoadTickets();
 
@@ -73,68 +81,102 @@ namespace Parking_System
 
             dgv.Rows.Clear();
 
-            string searchPlate = textBox1.Text.Trim().ToLower();
+            string searchPlate = textBox1.Text.Trim();
             string selectedStatus = cmdStatus.SelectedItem?.ToString() ?? "All";
 
             DateTime fromDate = dtpFrom.Value.Date;
             DateTime toDate = dtpTo.Value.Date.AddDays(1);
 
-            var tickets = DataStore.Tickets
-                .Where(t =>
-                    t.EntryTime >= fromDate &&
-                    t.EntryTime < toDate)
-                .Where(t =>
-                    string.IsNullOrEmpty(searchPlate) ||
-                    t.Plate.ToLower().Contains(searchPlate))
-                .Where(t =>
-                    selectedStatus == "All" ||
-                    (selectedStatus == "Active" && t.ExitTime == null) ||
-                    (selectedStatus == "Completed" && t.ExitTime != null) ||
-                    (selectedStatus == "Paid" && t.Paid) ||
-                    (selectedStatus == "Unpaid" && !t.Paid))
-                .OrderByDescending(t => t.EntryTime)
-                .ToList();
+            string query = @"
+        SELECT
+            t.TicketId,
+            v.Plate,
+            s.SlotNumber,
+            t.EntryTime,
+            t.ExitTime,
+            t.Fee,
+            t.Paid
+        FROM Tickets t
+        INNER JOIN Vehicles v ON t.VehicleId = v.VehicleId
+        INNER JOIN Slots s ON t.SlotId = s.SlotId
+        WHERE
+            t.EntryTime >= @FromDate
+            AND t.EntryTime < @ToDate
+            AND (@Search = '' OR v.Plate LIKE @SearchPattern)
+            AND
+            (
+                @Status = 'All'
+                OR (@Status = 'Active' AND t.ExitTime IS NULL)
+                OR (@Status = 'Completed' AND t.ExitTime IS NOT NULL)
+                OR (@Status = 'Paid' AND t.Paid = 1)
+                OR (@Status = 'Unpaid' AND t.Paid = 0)
+            )
+        ORDER BY t.EntryTime DESC";
 
-            foreach (Ticket ticket in tickets)
+            try
             {
-                TimeSpan duration;
-
-                if (ticket.ExitTime.HasValue)
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
                 {
-                    duration = ticket.ExitTime.Value - ticket.EntryTime;
+                    connection.Open();
+
+                    using (SqlCommand command = new SqlCommand(query, connection))
+                    {
+                        command.Parameters.AddWithValue("@FromDate", fromDate);
+                        command.Parameters.AddWithValue("@ToDate", toDate);
+                        command.Parameters.AddWithValue("@Search", searchPlate);
+                        command.Parameters.AddWithValue("@SearchPattern", "%" + searchPlate + "%");
+                        command.Parameters.AddWithValue("@Status", selectedStatus);
+
+                        using (SqlDataReader reader = command.ExecuteReader())
+                        {
+                            while (reader.Read())
+                            {
+                                DateTime entryTime =
+                                    Convert.ToDateTime(reader["EntryTime"]);
+
+                                DateTime? exitTime = reader["ExitTime"] == DBNull.Value
+                                    ? null
+                                    : Convert.ToDateTime(reader["ExitTime"]);
+
+                                TimeSpan duration = exitTime.HasValue
+                                    ? exitTime.Value - entryTime
+                                    : DateTime.Now - entryTime;
+
+                                decimal fee;
+
+                                if (exitTime.HasValue)
+                                {
+                                    fee = Convert.ToDecimal(reader["Fee"]);
+                                }
+                                else
+                                {
+                                    double hours = Math.Ceiling(duration.TotalHours);
+                                    fee = (decimal)Math.Max(1, hours) * RatePerHour;
+                                }
+
+                                string exitText = exitTime.HasValue
+                                    ? exitTime.Value.ToString("yyyy-MM-dd hh:mm tt")
+                                    : "Active";
+
+                                bool paid = Convert.ToBoolean(reader["Paid"]);
+
+                                dgv.Rows.Add(
+                                    reader["TicketId"],
+                                    reader["Plate"],
+                                    reader["SlotNumber"],
+                                    entryTime.ToString("yyyy-MM-dd hh:mm tt"),
+                                    exitText,
+                                    fee.ToString("0.00"),
+                                    paid ? "Paid" : "Unpaid"
+                                );
+                            }
+                        }
+                    }
                 }
-                else
-                {
-                    duration = DateTime.Now - ticket.EntryTime;
-                }
-
-                decimal fee;
-
-                if (ticket.ExitTime.HasValue)
-                {
-                    fee = ticket.Fee;
-                }
-                else
-                {
-                    double hours = Math.Ceiling(duration.TotalHours);
-                    fee = (decimal)Math.Max(1, hours) * RatePerHour;
-                }
-
-                string exitTime = ticket.ExitTime.HasValue
-                    ? ticket.ExitTime.Value.ToString("yyyy-MM-dd hh:mm tt")
-                    : "Active";
-
-                string paidStatus = ticket.Paid ? "Paid" : "Unpaid";
-
-                dgv.Rows.Add(
-                    ticket.Id,
-                    ticket.Plate,
-                    ticket.SlotNumber,
-                    ticket.EntryTime.ToString("yyyy-MM-dd hh:mm tt"),
-                    exitTime,
-                    fee.ToString("0.00"),
-                    paidStatus
-                );
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Database Error");
             }
         }
 
@@ -160,47 +202,82 @@ namespace Parking_System
                 return;
             }
 
-            Ticket? ticket = DataStore.Tickets
-                .FirstOrDefault(t => t.Id == ticketId);
-
-            if (ticket == null)
+            try
             {
-                MessageBox.Show("Ticket not found.");
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
+                {
+                    connection.Open();
+
+                    string checkQuery = @"
+                SELECT ExitTime
+                FROM Tickets
+                WHERE TicketId = @TicketId";
+
+                    using (SqlCommand command = new SqlCommand(checkQuery, connection))
+                    {
+                        command.Parameters.AddWithValue("@TicketId", ticketId);
+
+                        object? result = command.ExecuteScalar();
+
+                        if (result == null)
+                        {
+                            MessageBox.Show("Ticket not found.");
+                            LoadTickets();
+                            return;
+                        }
+
+                        if (result == DBNull.Value)
+                        {
+                            MessageBox.Show(
+                                "You cannot delete an active ticket. Process the exit first.",
+                                "Warning",
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Warning);
+
+                            return;
+                        }
+                    }
+
+                    DialogResult resultConfirm = MessageBox.Show(
+                        "Are you sure you want to delete this ticket?",
+                        "Confirm Delete",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Question);
+
+                    if (resultConfirm != DialogResult.Yes)
+                        return;
+
+                    string deleteQuery = @"
+                DELETE FROM Tickets
+                WHERE TicketId = @TicketId
+                AND ExitTime IS NOT NULL";
+
+                    using (SqlCommand command = new SqlCommand(deleteQuery, connection))
+                    {
+                        command.Parameters.AddWithValue("@TicketId", ticketId);
+
+                        int rowsAffected = command.ExecuteNonQuery();
+
+                        if (rowsAffected > 0)
+                        {
+                            MessageBox.Show(
+                                "Ticket deleted successfully.",
+                                "Success",
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Information);
+                        }
+                        else
+                        {
+                            MessageBox.Show("Ticket could not be deleted.");
+                        }
+                    }
+                }
+
                 LoadTickets();
-                return;
             }
-
- 
-            if (ticket.ExitTime == null)
+            catch (Exception ex)
             {
-                MessageBox.Show(
-                    "You cannot delete an active ticket. Process the exit first.",
-                    "Warning",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-
-                return;
-            }
-
-            DialogResult result = MessageBox.Show(
-                "Are you sure you want to delete this ticket?",
-                "Confirm Delete",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question);
-
-            if (result == DialogResult.Yes)
-            {
-                DataStore.Tickets.Remove(ticket);
-
-                DataStore.SaveData();
-
-                LoadTickets();
-
-                MessageBox.Show(
-                    "Ticket deleted successfully.",
-                    "Success",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
+                MessageBox.Show(ex.Message, "Database Error");
             }
         }
 
