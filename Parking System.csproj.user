@@ -7,6 +7,27 @@
     <Compile Update="loginForm.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Update="Parking System\EntryExitFrom.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Parking System\loginForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Parking System\MainForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Parking System\ReportForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Parking System\SlotsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Parking System\TicketsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Parking System\VehiclesForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Update="TicketsForm.cs">
       <SubType>Form</SubType>
     </Compile>

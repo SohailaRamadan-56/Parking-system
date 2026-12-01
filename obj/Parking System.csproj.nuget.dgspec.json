@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "C:\\Users\\User\\Downloads\\CS312_28_200043380_GUI\\Parking System\\Parking System\\Parking System.csproj": {}
+    "D:\\Parking System\\Parking System.csproj": {}
   },
   "projects": {
-    "C:\\Users\\User\\Downloads\\CS312_28_200043380_GUI\\Parking System\\Parking System\\Parking System.csproj": {
+    "D:\\Parking System\\Parking System.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\Users\\User\\Downloads\\CS312_28_200043380_GUI\\Parking System\\Parking System\\Parking System.csproj",
+        "projectUniqueName": "D:\\Parking System\\Parking System.csproj",
         "projectName": "Parking System",
-        "projectPath": "C:\\Users\\User\\Downloads\\CS312_28_200043380_GUI\\Parking System\\Parking System\\Parking System.csproj",
+        "projectPath": "D:\\Parking System\\Parking System.csproj",
         "packagesPath": "C:\\Users\\User\\.nuget\\packages\\",
-        "outputPath": "C:\\Users\\User\\Downloads\\CS312_28_200043380_GUI\\Parking System\\Parking System\\obj\\",
+        "outputPath": "D:\\Parking System\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -49,6 +49,12 @@
       "frameworks": {
         "net8.0-windows7.0": {
           "targetAlias": "net8.0-windows",
+          "dependencies": {
+            "Microsoft.Data.SqlClient": {
+              "target": "Package",
+              "version": "[4.8.6, )"
+            }
+          },
           "imports": [
             "net461",
             "net462",
@@ -69,6 +75,11 @@
             }
           },
           "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.101/PortableRuntimeIdentifierGraph.json"
+        }
+      },
+      "runtimes": {
+        "win-x64": {
+          "#import": []
         }
       }
     }
