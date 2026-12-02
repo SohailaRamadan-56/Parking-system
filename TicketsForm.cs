@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Data;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -9,6 +10,7 @@ namespace Parking_System
     public partial class TicketsForm : Form
     {
         private const decimal RatePerHour = 50;
+        private readonly DataSet ticketsDataSet = new DataSet("TicketsDS");
 
         public TicketsForm()
         {
@@ -39,6 +41,18 @@ namespace Parking_System
             dtpTo.ValueChanged += (s, e) => LoadTickets();
 
             Activated += (s, e) => LoadTickets();
+
+            Button btnPay = new Button();
+            btnPay.Text = "Pay ticket";
+            btnPay.Size = new Size(94, 29);
+            btnPay.Location = new Point(871, 45);
+            btnPay.BackColor = Color.FromArgb(52, 120, 180);
+            btnPay.ForeColor = Color.White;
+            btnPay.FlatStyle = FlatStyle.Flat;
+            btnPay.FlatAppearance.BorderSize = 0;
+            btnPay.Cursor = Cursors.Hand;
+            btnPay.Click += (s, e) => MarkSelectedTicketAsPaid();
+            Controls.Add(btnPay);
 
             LoadTickets();
         }
@@ -116,63 +130,64 @@ namespace Parking_System
             try
             {
                 using (SqlConnection connection = DatabaseHelper.GetConnection())
+                using (SqlDataAdapter adapter = new SqlDataAdapter(query, connection))
                 {
-                    connection.Open();
+                    adapter.SelectCommand.Parameters.AddWithValue("@FromDate", fromDate);
+                    adapter.SelectCommand.Parameters.AddWithValue("@ToDate", toDate);
+                    adapter.SelectCommand.Parameters.AddWithValue("@Search", searchPlate);
+                    adapter.SelectCommand.Parameters.AddWithValue("@SearchPattern", "%" + searchPlate + "%");
+                    adapter.SelectCommand.Parameters.AddWithValue("@Status", selectedStatus);
 
-                    using (SqlCommand command = new SqlCommand(query, connection))
-                    {
-                        command.Parameters.AddWithValue("@FromDate", fromDate);
-                        command.Parameters.AddWithValue("@ToDate", toDate);
-                        command.Parameters.AddWithValue("@Search", searchPlate);
-                        command.Parameters.AddWithValue("@SearchPattern", "%" + searchPlate + "%");
-                        command.Parameters.AddWithValue("@Status", selectedStatus);
+                    if (ticketsDataSet.Tables.Contains("Tickets"))
+                        ticketsDataSet.Tables["Tickets"]!.Clear();
 
-                        using (SqlDataReader reader = command.ExecuteReader())
-                        {
-                            while (reader.Read())
-                            {
-                                DateTime entryTime =
-                                    Convert.ToDateTime(reader["EntryTime"]);
-
-                                DateTime? exitTime = reader["ExitTime"] == DBNull.Value
-                                    ? null
-                                    : Convert.ToDateTime(reader["ExitTime"]);
-
-                                TimeSpan duration = exitTime.HasValue
-                                    ? exitTime.Value - entryTime
-                                    : DateTime.Now - entryTime;
-
-                                decimal fee;
-
-                                if (exitTime.HasValue)
-                                {
-                                    fee = Convert.ToDecimal(reader["Fee"]);
-                                }
-                                else
-                                {
-                                    double hours = Math.Ceiling(duration.TotalHours);
-                                    fee = (decimal)Math.Max(1, hours) * RatePerHour;
-                                }
-
-                                string exitText = exitTime.HasValue
-                                    ? exitTime.Value.ToString("yyyy-MM-dd hh:mm tt")
-                                    : "Active";
-
-                                bool paid = Convert.ToBoolean(reader["Paid"]);
-
-                                dgv.Rows.Add(
-                                    reader["TicketId"],
-                                    reader["Plate"],
-                                    reader["SlotNumber"],
-                                    entryTime.ToString("yyyy-MM-dd hh:mm tt"),
-                                    exitText,
-                                    fee.ToString("0.00"),
-                                    paid ? "Paid" : "Unpaid"
-                                );
-                            }
-                        }
-                    }
+                    adapter.Fill(ticketsDataSet, "Tickets");
                 }
+
+                foreach (DataRow row in ticketsDataSet.Tables["Tickets"]!.Rows)
+                {
+                    DateTime entryTime = Convert.ToDateTime(row["EntryTime"]);
+
+                    DateTime? exitTime = row["ExitTime"] == DBNull.Value
+                        ? null
+                        : Convert.ToDateTime(row["ExitTime"]);
+
+                    TimeSpan duration = exitTime.HasValue
+                        ? exitTime.Value - entryTime
+                        : DateTime.Now - entryTime;
+
+                    decimal fee;
+
+                    if (exitTime.HasValue)
+                    {
+                        fee = Convert.ToDecimal(row["Fee"]);
+                    }
+                    else
+                    {
+                        double hours = Math.Ceiling(duration.TotalHours);
+                        fee = (decimal)Math.Max(1, hours) * RatePerHour;
+                    }
+
+                    string exitText = exitTime.HasValue
+                        ? exitTime.Value.ToString("yyyy-MM-dd hh:mm tt")
+                        : "Active";
+
+                    bool paid = Convert.ToBoolean(row["Paid"]);
+
+                    dgv.Rows.Add(
+                        row["TicketId"],
+                        row["Plate"],
+                        row["SlotNumber"],
+                        entryTime.ToString("yyyy-MM-dd hh:mm tt"),
+                        exitText,
+                        fee.ToString("0.00"),
+                        paid ? "Paid" : "Unpaid"
+                    );
+                }
+            }
+            catch (SqlException ex)
+            {
+                MessageBox.Show("Database error: " + ex.Message, "Database Error");
             }
             catch (Exception ex)
             {
@@ -275,9 +290,123 @@ namespace Parking_System
 
                 LoadTickets();
             }
+            catch (SqlException ex)
+            {
+                MessageBox.Show("Database error: " + ex.Message, "Database Error");
+            }
             catch (Exception ex)
             {
                 MessageBox.Show(ex.Message, "Database Error");
+            }
+        }
+
+        private void MarkSelectedTicketAsPaid()
+        {
+            if (dgv.CurrentRow == null)
+            {
+                MessageBox.Show(
+                    "Please select a ticket first.",
+                    "Warning",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+
+                return;
+            }
+
+            if (!int.TryParse(
+                    dgv.CurrentRow.Cells["colTicket"].Value?.ToString(),
+                    out int ticketId))
+            {
+                MessageBox.Show("Invalid ticket selection.");
+                return;
+            }
+
+            try
+            {
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
+                {
+                    connection.Open();
+
+                    bool exited;
+                    bool alreadyPaid;
+
+                    string checkQuery = @"
+                SELECT ExitTime, Paid
+                FROM Tickets
+                WHERE TicketId = @TicketId";
+
+                    using (SqlCommand check = new SqlCommand(checkQuery, connection))
+                    {
+                        check.Parameters.AddWithValue("@TicketId", ticketId);
+
+                        using (SqlDataReader reader = check.ExecuteReader())
+                        {
+                            if (!reader.Read())
+                            {
+                                MessageBox.Show("Ticket not found.");
+                                LoadTickets();
+                                return;
+                            }
+
+                            exited = !reader.IsDBNull(0);
+                            alreadyPaid = reader.GetBoolean(1);
+                        }
+                    }
+
+                    if (!exited)
+                    {
+                        MessageBox.Show(
+                            "This ticket is still active. Process the exit first.",
+                            "Warning",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+
+                        return;
+                    }
+
+                    if (alreadyPaid)
+                    {
+                        MessageBox.Show("This ticket is already paid.");
+                        return;
+                    }
+
+                    string updateQuery = @"
+                UPDATE Tickets
+                SET Paid = 1
+                WHERE TicketId = @TicketId
+                AND ExitTime IS NOT NULL
+                AND Paid = 0";
+
+                    using (SqlCommand update = new SqlCommand(updateQuery, connection))
+                    {
+                        update.Parameters.AddWithValue("@TicketId", ticketId);
+
+                        int rowsAffected = update.ExecuteNonQuery();
+
+                        if (rowsAffected > 0)
+                        {
+                            MessageBox.Show(
+                                "Ticket marked as paid.",
+                                "Success",
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Information);
+                        }
+                        else
+                        {
+                            MessageBox.Show("Ticket could not be updated.");
+                        }
+                    }
+                }
+
+                LoadTickets();
+            }
+            catch (SqlException ex)
+            {
+                MessageBox.Show(ex.Message, "Database Error");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Error");
             }
         }
 
