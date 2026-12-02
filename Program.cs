@@ -8,6 +8,6 @@ internal static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new mainForm());
+        Application.Run(new LoginForm());
     }
 }
