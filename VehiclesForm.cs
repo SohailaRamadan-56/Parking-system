@@ -4,16 +4,25 @@ using System.Drawing;
 using System.Windows.Forms;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
+using System.Data;
 
 namespace Parking_System
 {
     public partial class VehiclesForm : Form
     {
+        private readonly DataSet parkingDataSet = new DataSet("ParkingDS");
+        private readonly BindingSource vehiclesBinding = new BindingSource();
         private string selectedPlate = "";
 
         public VehiclesForm()
         {
             InitializeComponent();
+
+            dgv.AutoGenerateColumns = false;
+            colPlate.DataPropertyName = "Plate";
+            colOwner.DataPropertyName = "Owner";
+            colPhone.DataPropertyName = "Phone";
+            colType.DataPropertyName = "Type";
 
             cmdFilter.DropDownStyle = ComboBoxStyle.DropDownList;
             cmdFilter.Items.Clear();
@@ -31,11 +40,11 @@ namespace Parking_System
             });
             cmdType.SelectedIndex = 0;
 
+            BindControls();
+
             Load += (s, e) => LoadGrid();
             txtSearch.TextChanged += (s, e) => LoadGrid();
             cmdFilter.SelectedIndexChanged += (s, e) => LoadGrid();
-
-            dgv.CellClick += Dgv_CellClick;
 
             btnAdd.Click += (s, e) => AddVehicle();
             btnUpdate.Click += (s, e) => UpdateVehicle();
@@ -47,13 +56,11 @@ namespace Parking_System
 
         private void ApplyDesign()
         {
-
             this.Text = "Vehicles Management";
             this.BackColor = Color.FromArgb(241, 244, 249);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.ClientSize = new Size(1050, 570);
             this.Font = new Font("Segoe UI", 10);
-
 
             Label[] labels =
             {
@@ -112,7 +119,6 @@ namespace Parking_System
             lblType.Location = new Point(675, 290);
             cmdType.SetBounds(770, 285, 220, 32);
 
-
             TextBox[] textBoxes =
             {
                 txtSearch, txtPlate, txtOwner, txtPhone
@@ -150,47 +156,33 @@ namespace Parking_System
 
         private void LoadGrid()
         {
+            string search = txtSearch.Text.Trim();
+            string type = cmdFilter.Text;
+
+            string query = @"
+        SELECT Plate, Owner, Phone, Type
+        FROM Vehicles
+        WHERE
+            (@Search = ''
+            OR Plate LIKE @SearchPattern
+            OR Owner LIKE @SearchPattern
+            OR Phone LIKE @SearchPattern)
+            AND
+            (@Type = 'All' OR Type = @Type)";
+
             try
             {
-                dgv.Rows.Clear();
-
-                string search = txtSearch.Text.Trim();
-                string type = cmdFilter.Text;
-
-                string query = @"
-            SELECT Plate, Owner, Phone, Type
-            FROM Vehicles
-            WHERE
-                (@Search = ''
-                OR Plate LIKE @SearchPattern
-                OR Owner LIKE @SearchPattern
-                OR Phone LIKE @SearchPattern)
-                AND
-                (@Type = 'All' OR Type = @Type)";
-
                 using (SqlConnection connection = DatabaseHelper.GetConnection())
+                using (SqlDataAdapter adapter = new SqlDataAdapter(query, connection))
                 {
-                    connection.Open();
+                    adapter.SelectCommand.Parameters.AddWithValue("@Search", search);
+                    adapter.SelectCommand.Parameters.AddWithValue("@SearchPattern", "%" + search + "%");
+                    adapter.SelectCommand.Parameters.AddWithValue("@Type", type);
 
-                    using (SqlCommand command = new SqlCommand(query, connection))
-                    {
-                        command.Parameters.AddWithValue("@Search", search);
-                        command.Parameters.AddWithValue("@SearchPattern", "%" + search + "%");
-                        command.Parameters.AddWithValue("@Type", type);
+                    if (parkingDataSet.Tables.Contains("Vehicles"))
+                        parkingDataSet.Tables["Vehicles"]!.Clear();
 
-                        using (SqlDataReader reader = command.ExecuteReader())
-                        {
-                            while (reader.Read())
-                            {
-                                dgv.Rows.Add(
-                                    reader["Plate"].ToString(),
-                                    reader["Owner"].ToString(),
-                                    reader["Phone"].ToString(),
-                                    reader["Type"].ToString()
-                                );
-                            }
-                        }
-                    }
+                    adapter.Fill(parkingDataSet, "Vehicles");
                 }
             }
             catch (SqlException ex)
@@ -203,19 +195,44 @@ namespace Parking_System
             }
         }
 
-        private void Dgv_CellClick(object? sender, DataGridViewCellEventArgs e)
+        private void BindControls()
         {
-            if (e.RowIndex < 0)
-                return;
+            if (!parkingDataSet.Tables.Contains("Vehicles"))
+            {
+                DataTable table = parkingDataSet.Tables.Add("Vehicles");
+                table.Columns.Add("Plate", typeof(string));
+                table.Columns.Add("Owner", typeof(string));
+                table.Columns.Add("Phone", typeof(string));
+                table.Columns.Add("Type", typeof(string));
+            }
 
-            DataGridViewRow row = dgv.Rows[e.RowIndex];
+            vehiclesBinding.DataSource = parkingDataSet;
+            vehiclesBinding.DataMember = "Vehicles";
 
-            selectedPlate = row.Cells[0].Value?.ToString() ?? "";
+            dgv.DataSource = vehiclesBinding;
 
-            txtPlate.Text = row.Cells[0].Value?.ToString();
-            txtOwner.Text = row.Cells[1].Value?.ToString();
-            txtPhone.Text = row.Cells[2].Value?.ToString();
-            cmdType.Text = row.Cells[3].Value?.ToString();
+            txtPlate.DataBindings.Add("Text", vehiclesBinding, "Plate", true, DataSourceUpdateMode.Never);
+            txtOwner.DataBindings.Add("Text", vehiclesBinding, "Owner", true, DataSourceUpdateMode.Never);
+            txtPhone.DataBindings.Add("Text", vehiclesBinding, "Phone", true, DataSourceUpdateMode.Never);
+            cmdType.DataBindings.Add("Text", vehiclesBinding, "Type", true, DataSourceUpdateMode.Never);
+
+            vehiclesBinding.CurrentChanged += (s, e) => SyncSelectedPlate();
+
+            dgv.CellClick += (s, e) =>
+            {
+                if (e.RowIndex < 0)
+                    return;
+
+                vehiclesBinding.ResetCurrentItem();
+                SyncSelectedPlate();
+            };
+        }
+
+        private void SyncSelectedPlate()
+        {
+            selectedPlate = vehiclesBinding.Current is DataRowView row
+                ? row["Plate"]?.ToString() ?? ""
+                : "";
         }
 
         private string ValidateVehicle()
@@ -277,8 +294,8 @@ namespace Parking_System
                         {
                             MessageBox.Show("Vehicle saved successfully!");
 
-                            ClearFields();
                             LoadGrid();
+                            ClearFields();
                         }
                     }
                 }
@@ -326,7 +343,6 @@ namespace Parking_System
                 {
                     connection.Open();
 
-                    // Check if another vehicle has the same plate
                     string checkQuery = @"
                 SELECT COUNT(*)
                 FROM Vehicles
@@ -351,7 +367,6 @@ namespace Parking_System
                         }
                     }
 
-                    // Check parking history before changing the plate
                     if (newPlate != selectedPlate)
                     {
                         string historyQuery = @"
@@ -378,7 +393,6 @@ namespace Parking_System
                         }
                     }
 
-                    // Update vehicle data
                     string updateQuery = @"
                 UPDATE Vehicles
                 SET Plate = @NewPlate,
@@ -402,8 +416,8 @@ namespace Parking_System
                         {
                             MessageBox.Show("Vehicle updated successfully!");
 
-                            ClearFields();
                             LoadGrid();
+                            ClearFields();
                         }
                     }
                 }
@@ -441,7 +455,6 @@ namespace Parking_System
                 {
                     connection.Open();
 
-                    // Check if vehicle has parking history
                     string checkQuery = @"
                 SELECT COUNT(*)
                 FROM Tickets t
@@ -465,7 +478,6 @@ namespace Parking_System
                         }
                     }
 
-                    // Delete vehicle
                     string deleteQuery = @"
                 DELETE FROM Vehicles
                 WHERE Plate = @Plate";
@@ -481,8 +493,8 @@ namespace Parking_System
                         {
                             MessageBox.Show("Vehicle deleted successfully!");
 
-                            ClearFields();
                             LoadGrid();
+                            ClearFields();
                         }
                         else
                         {

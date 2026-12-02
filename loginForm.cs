@@ -6,16 +6,17 @@ namespace Parking_System
 {
     public partial class LoginForm : Form
     {
+        private const string ValidUsername = "admin";
+        private const string ValidPassword = "123";
+
         public LoginForm()
         {
             InitializeComponent();
             ApplyDesign();
         }
 
-
         private void ApplyDesign()
         {
-
             BackColor = Color.FromArgb(241, 244, 249);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -23,13 +24,11 @@ namespace Parking_System
             Size = new Size(800, 500);
             Text = "Parking System - Login";
 
-
             lblParking.Text = "PARKING SYSTEM";
             lblParking.Font = new Font("Segoe UI", 17, FontStyle.Bold);
             lblParking.ForeColor = Color.FromArgb(36, 52, 71);
             lblParking.AutoSize = true;
             lblParking.Location = new Point(300, 105);
-
 
             pictureBox1.SizeMode = PictureBoxSizeMode.Zoom;
             pictureBox1.Location = new Point(300, 10);
@@ -91,6 +90,7 @@ namespace Parking_System
             txt.ForeColor = Color.FromArgb(36, 52, 71);
             txt.BorderStyle = BorderStyle.FixedSingle;
         }
+
         private void chkShowPassword_CheckedChanged(object? sender, EventArgs e)
         {
             txtPassword.UseSystemPasswordChar = !chkShowPassword.Checked;
@@ -99,15 +99,34 @@ namespace Parking_System
         private void textBox1_TextChanged(object? sender, EventArgs e)
         {
         }
+
         private void btnlogin_Click(object? sender, EventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(txtUserName.Text) ||
-                string.IsNullOrWhiteSpace(txtPassword.Text))
+            string username = txtUserName.Text.Trim();
+            string password = txtPassword.Text;
+
+            if (string.IsNullOrWhiteSpace(username) ||
+                string.IsNullOrWhiteSpace(password))
             {
-                MessageBox.Show("Please enter your username and password.","Login Required",
+                MessageBox.Show(
+                    "Please enter your username and password.",
+                    "Login Required",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
 
+                return;
+            }
+
+            if (username != ValidUsername || password != ValidPassword)
+            {
+                MessageBox.Show(
+                    "Invalid username or password.",
+                    "Login Failed",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+
+                txtPassword.Clear();
+                txtPassword.Focus();
                 return;
             }
 
