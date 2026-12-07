@@ -1,9 +1,13 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
-VisualStudioVersion = 17.12.35527.113 d17.12
+VisualStudioVersion = 17.12.35527.113
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Parking System", "Parking System.csproj", "{33B546B5-A8FC-408E-8D36-AD1059989AEE}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ParkingServer", "Network\ParkingServer\ParkingServer.csproj", "{C6523C43-CF3E-48D5-B606-18947DA11887}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ParkingClient", "Network\ParkingClient\ParkingClient.csproj", "{2EFF7EDB-F21E-4B71-8D6F-329EFE757C96}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -15,6 +19,14 @@ Global
 		{33B546B5-A8FC-408E-8D36-AD1059989AEE}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{33B546B5-A8FC-408E-8D36-AD1059989AEE}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{33B546B5-A8FC-408E-8D36-AD1059989AEE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C6523C43-CF3E-48D5-B606-18947DA11887}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C6523C43-CF3E-48D5-B606-18947DA11887}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C6523C43-CF3E-48D5-B606-18947DA11887}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C6523C43-CF3E-48D5-B606-18947DA11887}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2EFF7EDB-F21E-4B71-8D6F-329EFE757C96}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2EFF7EDB-F21E-4B71-8D6F-329EFE757C96}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2EFF7EDB-F21E-4B71-8D6F-329EFE757C96}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2EFF7EDB-F21E-4B71-8D6F-329EFE757C96}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

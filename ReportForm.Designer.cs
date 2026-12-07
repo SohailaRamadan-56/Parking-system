@@ -259,7 +259,7 @@
             // 
             AutoScaleDimensions = new SizeF(8F, 20F);
             AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(895, 450);
+            ClientSize = new Size(895, 476);
             Controls.Add(panel4);
             Controls.Add(panel2);
             Controls.Add(panel1);

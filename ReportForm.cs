@@ -14,6 +14,7 @@ namespace Parking_System
         public ReportForm()
         {
             InitializeComponent();
+            InitAsyncUi();
 
             dtpFrom.Value = DateTime.Today.AddDays(-30);
             dtpTo.Value = DateTime.Today;
@@ -49,13 +50,11 @@ namespace Parking_System
                 label.ForeColor = Color.FromArgb(36, 52, 71);
             }
 
-
             dtpFrom.Font = new Font("Segoe UI", 10);
             dtpTo.Font = new Font("Segoe UI", 10);
 
-
-            lblNumRevenue.Font =new Font("Segoe UI", 16, FontStyle.Bold);
-            lblNumCars.Font =new Font("Segoe UI", 16, FontStyle.Bold);
+            lblNumRevenue.Font = new Font("Segoe UI", 16, FontStyle.Bold);
+            lblNumCars.Font = new Font("Segoe UI", 16, FontStyle.Bold);
             lblAverageStay.Font = new Font("Segoe UI", 16, FontStyle.Bold);
             lblOccupancynow.Font = new Font("Segoe UI", 16, FontStyle.Bold);
 
@@ -73,19 +72,19 @@ namespace Parking_System
             dgvReports.RowHeadersVisible = false;
             dgvReports.AllowUserToAddRows = false;
             dgvReports.ReadOnly = true;
-            dgvReports.SelectionMode =  DataGridViewSelectionMode.FullRowSelect;
+            dgvReports.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
 
-            dgvReports.AutoSizeColumnsMode =DataGridViewAutoSizeColumnsMode.Fill;
+            dgvReports.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             dgvReports.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(36, 52, 71);
             dgvReports.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
 
-            dgvReports.ColumnHeadersDefaultCellStyle.Font =new Font("Segoe UI", 9, FontStyle.Bold);
+            dgvReports.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9, FontStyle.Bold);
 
             dgvReports.ColumnHeadersHeight = 38;
 
-            dgvReports.DefaultCellStyle.Font =new Font("Segoe UI", 9);
+            dgvReports.DefaultCellStyle.Font = new Font("Segoe UI", 9);
 
-            dgvReports.DefaultCellStyle.SelectionBackColor =Color.FromArgb(220, 235, 250);
+            dgvReports.DefaultCellStyle.SelectionBackColor = Color.FromArgb(220, 235, 250);
 
             dgvReports.DefaultCellStyle.SelectionForeColor = Color.FromArgb(36, 52, 71);
 
@@ -301,7 +300,6 @@ namespace Parking_System
             }
         }
 
-
         private void PnlChart1_Paint(object? sender, PaintEventArgs e)
         {
             if (pnlChart1.Width <= 0 || pnlChart1.Height <= 0)
@@ -366,7 +364,6 @@ namespace Parking_System
             }
         }
 
-
         private void PnlChart2_Paint(object? sender, PaintEventArgs e)
         {
             if (pnlChart2.Width <= 0 || pnlChart2.Height <= 0)
@@ -430,7 +427,6 @@ namespace Parking_System
                 MessageBox.Show(ex.Message, "Chart Database Error");
             }
         }
-
 
         private void DrawChart(
             Graphics graphics,
@@ -553,83 +549,12 @@ namespace Parking_System
             }
         }
 
-
-        private void s(object? sender, EventArgs e)
-        {
-            if (dgvReports.Rows.Count == 0)
-            {
-                MessageBox.Show(
-                    "There is no report data to export.",
-                    "Export",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
-
-                return;
-            }
-
-            using SaveFileDialog saveDialog = new SaveFileDialog();
-
-            saveDialog.Filter = "CSV File (*.csv)|*.csv";
-            saveDialog.FileName = "Parking_Report.csv";
-            saveDialog.Title = "Export Parking Report";
-
-            if (saveDialog.ShowDialog() != DialogResult.OK)
-                return;
-
-            try
-            {
-                using StreamWriter writer = new StreamWriter(
-                    saveDialog.FileName,
-                    false,
-                    new UTF8Encoding(true));
-
-
-                List<string> headers = new List<string>();
-
-                foreach (DataGridViewColumn column in dgvReports.Columns)
-                {
-                    headers.Add(EscapeCsv(column.HeaderText));
-                }
-
-                writer.WriteLine(string.Join(",", headers));
-
-                foreach (DataGridViewRow row in dgvReports.Rows)
-                {
-                    if (row.IsNewRow)
-                        continue;
-
-                    List<string> values = new List<string>();
-
-                    foreach (DataGridViewCell cell in row.Cells)
-                    {
-                        values.Add(
-                            EscapeCsv(cell.Value?.ToString() ?? ""));
-                    }
-
-                    writer.WriteLine(string.Join(",", values));
-                }
-
-                MessageBox.Show(
-                    "Report exported successfully!",
-                    "Export Completed",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(
-                    "Could not export the report.\n" + ex.Message,
-                    "Export Error",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
-            }
-        }
+        private async void s(object? sender, EventArgs e) => await ExportReportAsync();
 
         private string EscapeCsv(string value)
         {
             return "\"" + value.Replace("\"", "\"\"") + "\"";
         }
-
 
         private void dgvReports_CellContentClick(
             object? sender, DataGridViewCellEventArgs e)
