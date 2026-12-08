@@ -74,3 +74,81 @@ Implemented in `ReportExport.cs`, `OccupancyMonitor.cs` and `ReportForm.cs` (Rep
 | `FREE` | `FREE\|n` (also broadcast to all gates) |
 | `MSG\|text` | `ECHO\|text` |
 | | `BROADCAST\|text`, `SERVERMSG\|text` |
+
+## Problem Definition and Requirements
+
+**Problem.** Parking lots that record vehicles, slots and payments on paper lose track of which slots are free, calculate fees inconsistently and cannot produce reliable daily statistics. When the lot has several gates, each gate also needs to know the current number of free slots.
+
+**Goal.** A desktop application that manages vehicles, parking slots and tickets in one SQL Server database, calculates the parking fee automatically and shows reports, and lets several entry/exit gates work against one central server over TCP.
+
+**Users.** The parking administrator (main application) and gate operators (gate client). The control room runs the server.
+
+**Main requirements.**
+1. Log in before using the system.
+2. Manage vehicles: add, update, delete, search by plate, owner or phone, and filter by vehicle type, with input validation.
+3. View parking slots as a visual map and filter them by status (Free / Occupied).
+4. Register vehicle entry (assigns a free slot) and exit (calculates the fee: 50 EGP per started hour) inside a database transaction.
+5. View, filter, pay and delete tickets.
+6. Reports: revenue, number of cars that exited, average stay, current occupancy, daily revenue and daily exits charts, and CSV export.
+7. Keep the interface responsive during long operations (export, live occupancy), with progress and cancellation.
+8. Let several gates register entries and exits through a central TCP server without booking the same slot twice.
+
+## Database Design (ERD)
+
+```
+Vehicles (1) ----< Tickets >---- (1) Slots
+```
+
+| Table | Columns |
+|---|---|
+| **Vehicles** | `VehicleId` (PK, identity), `Plate`, `Owner`, `Phone`, `Type` |
+| **Slots** | `SlotId` (PK, identity), `SlotNumber`, `Zone`, `Status` (Free / Occupied) |
+| **Tickets** | `TicketId` (PK, identity), `VehicleId` (FK to Vehicles), `SlotId` (FK to Slots), `EntryTime`, `ExitTime` (null while the vehicle is inside), `Fee`, `Paid` |
+
+- One vehicle can have many tickets, and one slot can appear on many tickets over time.
+- Foreign keys: `FK_Tickets_Vehicles` and `FK_Tickets_Slots`.
+- Entry and exit run inside `SqlTransaction` (ticket, slot status and fee are saved together or not at all).
+
+## Project Structure
+
+| File / folder | Responsibility |
+|---|---|
+| `Program.cs`, `loginForm.cs` | Application start and login |
+| `MainForm.cs` | Dashboard (totals, revenue) and navigation menu |
+| `VehiclesForm.cs` | Vehicle CRUD, search and filter, data binding (`DataSet`, `BindingSource`) |
+| `SlotsForm.cs`, `Slot.cs` | Slot model and GDI+ parking map with status filter |
+| `EntryExitFrom.cs` | Vehicle entry and exit with database transactions and fee calculation |
+| `TicketsForm.cs` | Tickets list (`SqlDataAdapter`), filter, pay and delete |
+| `ReportForm.cs`, `ReportForm.Designer.cs` | Statistics, GDI+ bar charts, live occupancy label |
+| `ReportExport.cs` | Async CSV export with progress and cancellation |
+| `OccupancyMonitor.cs` | Dedicated worker thread that polls slot occupancy |
+| `DatabaseHelper.cs` | Single place for the database connection string |
+| `ParkingDB.sql` | Database creation script with sample data |
+| `Network/ParkingServer` | TCP server: `ServerForm` (GUI), `ParkingService` (entry/exit logic), `Framing` (message framing) |
+| `Network/ParkingClient` | TCP gate client (`ClientForm`) |
+
+The server and the client share `Framing.cs`, and the server project links to the same `DatabaseHelper.cs` as the main application, so all three programs work on one database.
+
+## Testing
+
+| # | Test | Expected result | Result |
+|---|---|---|---|
+| 1 | Login with a wrong password | Error message, no access | Pass |
+| 2 | Add a vehicle with an invalid phone number | Validation message, nothing saved | Pass |
+| 3 | Add, update and delete a vehicle | Grid and database stay in sync | Pass |
+| 4 | Search by plate, owner and phone; filter by type | Grid shows only matching rows | Pass |
+| 5 | Register entry for a registered vehicle | Slot assigned and marked Occupied | Pass |
+| 6 | Register entry for a vehicle that is already inside | Rejected with a message | Pass |
+| 7 | Register exit | Fee calculated, slot becomes Free | Pass |
+| 8 | Tickets: filter Paid / Unpaid, pay, delete | List and database updated | Pass |
+| 9 | Reports: change the date range and press Generate | Numbers, table and charts update | Pass |
+| 10 | Export CSV to completion | Progress bar reaches 100% and the file opens correctly | Pass |
+| 11 | Export CSV, then press Cancel | Status shows Cancelled, partial file removed, export can be started again | Pass |
+| 12 | Keep Reports open and register an entry elsewhere | Occupancy label updates by itself within 5 seconds | Pass |
+| 13 | Start the server on a port that is already in use | Clear error message, no crash | Pass |
+| 14 | Connect with a wrong address or port | "Connection Failed" message, interface restored | Pass |
+| 15 | Connect two clients and send ENTRY from one | The other client receives the new free-slot count | Pass |
+| 16 | Disconnect one client | The other client keeps working, server list updated | Pass |
+| 17 | Stop the server while clients are connected | Clients show "Server closed the connection" | Pass |
+| 18 | Start the server again and reconnect the clients | Communication works again | Pass |
+| 19 | Server broadcast message | All connected clients show the announcement | Pass |
