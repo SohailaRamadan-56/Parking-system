@@ -8,7 +8,7 @@ A Windows Forms parking management system (C#, .NET 8, SQL Server). It manages v
 2. Open `ParkingDB.sql` in SSMS and execute it. It creates the `ParkingDB` database with the `Vehicles`, `Slots` and `Tickets` tables and sample data.
 3. The connection string is in `DatabaseHelper.cs`:
    `Server=.\SQLEXPRESS;Database=ParkingDB;Trusted_Connection=True;`
-   If your SQL Server instance has a different name, change the `Server` value (examples: `localhost`, `(localdb)\MSSQLLocalDB`, `YOUR-PC\SQLEXPRESS`). Change it in both `DatabaseHelper.cs` files: the main project and `Network/ParkingServer`.
+   If your SQL Server instance has a different name, change the `Server` value (examples: `localhost`, `(localdb)\MSSQLLocalDB`, `YOUR-PC\SQLEXPRESS`). There is only one `DatabaseHelper.cs`; the `ParkingServer` project links to the same file, so changing it once is enough.
 
 ## Building and Running
 
@@ -27,8 +27,8 @@ Username: `admin`
 Password: `123`
 
 ## Multithreading and Asynchronous Programming
-Implemented in `ReportExport.cs` (Reports screen, Export button):
 
+Implemented in `ReportExport.cs`, `OccupancyMonitor.cs` and `ReportForm.cs` (Reports screen):
 
 - **Background work:** the CSV export runs with `Task.Run` and `async/await` (`OpenAsync`, `ExecuteReaderAsync`, `ReadAsync`), so the UI stays responsive.
 - **Progress reporting:** `Progress<T>` / `IProgress<T>` updates a ProgressBar and a status label (Ready, Processing, In Progress, Completed, Cancelled, Failed) from the real number of rows written.
@@ -36,6 +36,8 @@ Implemented in `ReportExport.cs` (Reports screen, Export button):
 - **Synchronization:** `lock` protects the "export running" flag so two exports cannot start at the same time.
 - **Exception handling:** `try/catch/finally` with separate handling of `OperationCanceledException`, `SqlException` and `IOException`. The GUI is restored in `finally`.
 - **Explicit worker thread:** `OccupancyMonitor.cs` starts a dedicated background `Thread` that polls slot occupancy every 5 seconds. The Reports screen updates its occupancy label live through `BeginInvoke`. The thread stops cooperatively with a `CancellationToken` and a `Join` when the form closes. The latest snapshot is shared through a `lock`.
+- **Safe shutdown:** closing the Reports screen stops the monitor thread and cancels any running export.
+- **No needless UI blocking:** the Reports screen does not re-run its queries while an export is running, and not more than once every 3 seconds when the window is re-activated.
 
 ## Network Application (TCP Client/Server)
 

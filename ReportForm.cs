@@ -11,10 +11,14 @@ namespace Parking_System
 {
     public partial class ReportForm : Form
     {
+        private OccupancyMonitor? _monitor;
+        private DateTime _lastRefresh = DateTime.MinValue;
+
         public ReportForm()
         {
             InitializeComponent();
             InitAsyncUi();
+            InitOccupancyMonitor();
 
             dtpFrom.Value = DateTime.Today.AddDays(-30);
             dtpTo.Value = DateTime.Today;
@@ -22,7 +26,13 @@ namespace Parking_System
             pnlChart1.Paint += PnlChart1_Paint;
             pnlChart2.Paint += PnlChart2_Paint;
 
-            Activated += (s, e) => GenerateReport();
+            Activated += (s, e) =>
+            {
+                bool exporting;
+                lock (_exportStateLock) exporting = _exportRunning;
+                if (exporting || (DateTime.Now - _lastRefresh).TotalSeconds < 3) return;
+                GenerateReport();
+            };
         }
 
         private void Form7_Load(object? sender, EventArgs e)
@@ -112,6 +122,7 @@ namespace Parking_System
 
         private void GenerateReport()
         {
+            _lastRefresh = DateTime.Now;
             DateTime fromDate = dtpFrom.Value.Date;
             DateTime toDate = dtpTo.Value.Date.AddDays(1);
 
@@ -547,6 +558,59 @@ namespace Parking_System
                         bottom + 5);
                 }
             }
+        }
+
+        private void InitOccupancyMonitor()
+        {
+            _monitor = new OccupancyMonitor(TimeSpan.FromSeconds(5));
+            _monitor.Updated += OnOccupancyUpdated;
+            _monitor.Failed += OnOccupancyFailed;
+
+            Shown += (s, e) => _monitor.Start();
+            FormClosing += OnReportFormClosing;
+        }
+
+        private void OnOccupancyUpdated(OccupancyMonitor.Snapshot snapshot)
+        {
+            RunOnUi(() =>
+            {
+                double percent = snapshot.Total > 0 ? (double)snapshot.Occupied / snapshot.Total * 100 : 0;
+                lblOccupancynow.Text =
+                    snapshot.Occupied + " / " + snapshot.Total + " (" + percent.ToString("0.0") + "%)";
+                lblOccupancy.Text = "Occupancy (live " + snapshot.Time.ToString("HH:mm:ss") + ")";
+            });
+        }
+
+        private void OnOccupancyFailed(string message)
+        {
+            RunOnUi(() => lblOccupancy.Text = "Occupancy (offline)");
+        }
+
+        private void RunOnUi(Action action)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+
+            if (InvokeRequired)
+            {
+                try
+                {
+                    BeginInvoke(action);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    System.Diagnostics.Debug.WriteLine("UI update skipped: " + ex.Message);
+                }
+            }
+            else
+            {
+                action();
+            }
+        }
+
+        private void OnReportFormClosing(object? sender, FormClosingEventArgs e)
+        {
+            _monitor?.Stop();
+            _exportCts?.Cancel();
         }
 
         private async void s(object? sender, EventArgs e) => await ExportReportAsync();
