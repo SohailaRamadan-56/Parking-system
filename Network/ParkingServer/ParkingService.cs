@@ -82,10 +82,11 @@ public class ParkingService
                     ticketId = Convert.ToInt32(cmd.ExecuteScalar());
                 }
 
-                using (SqlCommand cmd = new("UPDATE Slots SET Status = 'Occupied' WHERE SlotId = @S", con, tx))
+                using (SqlCommand cmd = new("UPDATE Slots SET Status = 'Occupied' WHERE SlotId = @S AND Status = 'Free'", con, tx))
                 {
                     cmd.Parameters.AddWithValue("@S", slotId);
-                    cmd.ExecuteNonQuery();
+                    if (cmd.ExecuteNonQuery() == 0)
+                        throw new InvalidOperationException("This slot is no longer available.");
                 }
 
                 tx.Commit();

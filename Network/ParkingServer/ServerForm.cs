@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using Microsoft.Data.SqlClient;
+using System.Net;
 using System.Net.Sockets;
 
 namespace Parking_System.Network;
@@ -243,7 +244,16 @@ public class ServerForm : Form
 
                 Log($"Message Received from {session.Display}: {msg}");
 
-                string reply = await ProcessAsync(session, msg);
+                string reply;
+                try
+                {
+                    reply = await ProcessAsync(session, msg);
+                }
+                catch (SqlException ex)
+                {
+                    Log("Database Error: " + ex.Message);
+                    reply = "ERR|Database is not available";
+                }
                 if (reply.Length > 0)
                 {
                     await SendAsync(session, reply, ct);

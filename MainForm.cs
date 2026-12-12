@@ -8,6 +8,8 @@ namespace Parking_System
 {
     public partial class mainForm : Form
     {
+        private bool _dbErrorShown;
+
         public mainForm()
         {
             InitializeComponent();
@@ -116,6 +118,8 @@ namespace Parking_System
 
             lblfree.Location = new Point(20, 18);
             lblNumFree.Location = new Point(20, 65);
+
+            lblNumRevenue.Font = new Font("Segoe UI", 16, FontStyle.Bold);
         }
 
         private void LoadDashboard()
@@ -161,10 +165,14 @@ namespace Parking_System
                     lblNumOccupied.Text = occupiedSlots.ToString();
                     lblNumFree.Text = freeSlots.ToString();
                     lblNumRevenue.Text = revenue.ToString("N2") + " EGP";
+                    _dbErrorShown = false;
                 }
             }
             catch (Exception ex)
             {
+                if (_dbErrorShown) return;
+                _dbErrorShown = true;
+
                 MessageBox.Show(
                     ex.Message,
                     "Dashboard Database Error",

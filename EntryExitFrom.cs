@@ -90,7 +90,7 @@ namespace Parking_System
             dgv.DefaultCellStyle.Font =
                 new Font("Segoe UI", 9);
 
-            dgv.DefaultCellStyle.SelectionBackColor =Color.FromArgb(220, 235, 250);
+            dgv.DefaultCellStyle.SelectionBackColor = Color.FromArgb(220, 235, 250);
             dgv.DefaultCellStyle.SelectionForeColor = Color.FromArgb(36, 52, 71);
             dgv.RowTemplate.Height = 35;
             dgv.GridColor = Color.FromArgb(225, 230, 237);
@@ -197,126 +197,134 @@ namespace Parking_System
             string plate = comboBox1.SelectedItem.ToString()!;
             string slotNumber = comboBox2.SelectedItem.ToString()!;
 
-            using (SqlConnection connection = DatabaseHelper.GetConnection())
+            try
             {
-                connection.Open();
-
-                using (SqlTransaction transaction = connection.BeginTransaction())
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
                 {
-                    try
+                    connection.Open();
+
+                    using (SqlTransaction transaction = connection.BeginTransaction())
                     {
-                        string vehicleQuery = @"
-                    SELECT VehicleId
-                    FROM Vehicles
-                    WHERE Plate = @Plate";
-
-                        int vehicleId;
-
-                        using (SqlCommand command = new SqlCommand(vehicleQuery, connection, transaction))
+                        try
                         {
-                            command.Parameters.AddWithValue("@Plate", plate);
+                            string vehicleQuery = @"
+                        SELECT VehicleId
+                        FROM Vehicles
+                        WHERE Plate = @Plate";
 
-                            object? result = command.ExecuteScalar();
+                            int vehicleId;
 
-                            if (result == null)
+                            using (SqlCommand command = new SqlCommand(vehicleQuery, connection, transaction))
                             {
-                                MessageBox.Show("Vehicle not found.");
-                                transaction.Rollback();
-                                return;
+                                command.Parameters.AddWithValue("@Plate", plate);
+
+                                object? result = command.ExecuteScalar();
+
+                                if (result == null)
+                                {
+                                    MessageBox.Show("Vehicle not found.");
+                                    transaction.Rollback();
+                                    return;
+                                }
+
+                                vehicleId = Convert.ToInt32(result);
                             }
 
-                            vehicleId = Convert.ToInt32(result);
-                        }
+                            string activeQuery = @"
+                        SELECT COUNT(*)
+                        FROM Tickets
+                        WHERE VehicleId = @VehicleId
+                        AND ExitTime IS NULL";
 
-                        string activeQuery = @"
-                    SELECT COUNT(*)
-                    FROM Tickets
-                    WHERE VehicleId = @VehicleId
-                    AND ExitTime IS NULL";
-
-                        using (SqlCommand command = new SqlCommand(activeQuery, connection, transaction))
-                        {
-                            command.Parameters.AddWithValue("@VehicleId", vehicleId);
-
-                            int count = Convert.ToInt32(command.ExecuteScalar());
-
-                            if (count > 0)
+                            using (SqlCommand command = new SqlCommand(activeQuery, connection, transaction))
                             {
-                                MessageBox.Show("This vehicle is already inside the parking.");
-                                transaction.Rollback();
-                                return;
-                            }
-                        }
+                                command.Parameters.AddWithValue("@VehicleId", vehicleId);
 
-                        string slotQuery = @"
-                    SELECT SlotId
-                    FROM Slots
-                    WHERE SlotNumber = @SlotNumber
-                    AND Status = 'Free'";
+                                int count = Convert.ToInt32(command.ExecuteScalar());
 
-                        int slotId;
-
-                        using (SqlCommand command = new SqlCommand(slotQuery, connection, transaction))
-                        {
-                            command.Parameters.AddWithValue("@SlotNumber", slotNumber);
-
-                            object? result = command.ExecuteScalar();
-
-                            if (result == null)
-                            {
-                                MessageBox.Show("This slot is no longer available.");
-                                transaction.Rollback();
-                                RefreshData();
-                                return;
+                                if (count > 0)
+                                {
+                                    MessageBox.Show("This vehicle is already inside the parking.");
+                                    transaction.Rollback();
+                                    return;
+                                }
                             }
 
-                            slotId = Convert.ToInt32(result);
+                            string slotQuery = @"
+                        SELECT SlotId
+                        FROM Slots
+                        WHERE SlotNumber = @SlotNumber
+                        AND Status = 'Free'";
+
+                            int slotId;
+
+                            using (SqlCommand command = new SqlCommand(slotQuery, connection, transaction))
+                            {
+                                command.Parameters.AddWithValue("@SlotNumber", slotNumber);
+
+                                object? result = command.ExecuteScalar();
+
+                                if (result == null)
+                                {
+                                    MessageBox.Show("This slot is no longer available.");
+                                    transaction.Rollback();
+                                    RefreshData();
+                                    return;
+                                }
+
+                                slotId = Convert.ToInt32(result);
+                            }
+
+                            string insertQuery = @"
+                        INSERT INTO Tickets
+                        (VehicleId, SlotId, EntryTime, Fee, Paid)
+                        VALUES
+                        (@VehicleId, @SlotId, @EntryTime, 0, 0)";
+
+                            using (SqlCommand command = new SqlCommand(insertQuery, connection, transaction))
+                            {
+                                command.Parameters.AddWithValue("@VehicleId", vehicleId);
+                                command.Parameters.AddWithValue("@SlotId", slotId);
+                                command.Parameters.AddWithValue("@EntryTime", DateTime.Now);
+
+                                command.ExecuteNonQuery();
+                            }
+
+                            string updateSlotQuery = @"
+                        UPDATE Slots
+                        SET Status = 'Occupied'
+                        WHERE SlotId = @SlotId AND Status = 'Free'";
+
+                            using (SqlCommand command = new SqlCommand(updateSlotQuery, connection, transaction))
+                            {
+                                command.Parameters.AddWithValue("@SlotId", slotId);
+
+                                if (command.ExecuteNonQuery() == 0)
+                                    throw new InvalidOperationException("This slot is no longer available.");
+                            }
+
+                            transaction.Commit();
+
+                            MessageBox.Show(
+                                "Vehicle entry registered successfully!",
+                                "Success",
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Information
+                            );
+
+                            RefreshData();
                         }
-
-                        string insertQuery = @"
-                    INSERT INTO Tickets
-                    (VehicleId, SlotId, EntryTime, Fee, Paid)
-                    VALUES
-                    (@VehicleId, @SlotId, @EntryTime, 0, 0)";
-
-                        using (SqlCommand command = new SqlCommand(insertQuery, connection, transaction))
+                        catch (Exception ex)
                         {
-                            command.Parameters.AddWithValue("@VehicleId", vehicleId);
-                            command.Parameters.AddWithValue("@SlotId", slotId);
-                            command.Parameters.AddWithValue("@EntryTime", DateTime.Now);
-
-                            command.ExecuteNonQuery();
+                            transaction.Rollback();
+                            MessageBox.Show(ex.Message, "Entry Error");
                         }
-
-                        string updateSlotQuery = @"
-                    UPDATE Slots
-                    SET Status = 'Occupied'
-                    WHERE SlotId = @SlotId";
-
-                        using (SqlCommand command = new SqlCommand(updateSlotQuery, connection, transaction))
-                        {
-                            command.Parameters.AddWithValue("@SlotId", slotId);
-
-                            command.ExecuteNonQuery();
-                        }
-
-                        transaction.Commit();
-
-                        MessageBox.Show(
-                            "Vehicle entry registered successfully!",
-                            "Success",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Information
-                        );
-
-                        RefreshData();
-                    }
-                    catch (Exception ex)
-                    {
-                        transaction.Rollback();
-                        MessageBox.Show(ex.Message, "Entry Error");
                     }
                 }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Database Error");
             }
         }
         private void LoadActiveTickets()
@@ -454,65 +462,72 @@ namespace Parking_System
                 return;
 
             // Third: Update ticket and slot using transaction
-            using (SqlConnection connection = DatabaseHelper.GetConnection())
+            try
             {
-                connection.Open();
-
-                using (SqlTransaction transaction = connection.BeginTransaction())
+                using (SqlConnection connection = DatabaseHelper.GetConnection())
                 {
-                    try
+                    connection.Open();
+
+                    using (SqlTransaction transaction = connection.BeginTransaction())
                     {
-                        string updateTicketQuery = @"
-                    UPDATE Tickets
-                    SET ExitTime = @ExitTime,
-                        Fee = @Fee
-                    WHERE TicketId = @TicketId
-                    AND ExitTime IS NULL";
-
-                        using (SqlCommand command = new SqlCommand(
-                            updateTicketQuery, connection, transaction))
+                        try
                         {
-                            command.Parameters.AddWithValue("@ExitTime", exitTime);
-                            command.Parameters.AddWithValue("@Fee", finalFee);
-                            command.Parameters.AddWithValue("@TicketId", ticketId);
+                            string updateTicketQuery = @"
+                        UPDATE Tickets
+                        SET ExitTime = @ExitTime,
+                            Fee = @Fee
+                        WHERE TicketId = @TicketId
+                        AND ExitTime IS NULL";
 
-                            int rowsAffected = command.ExecuteNonQuery();
-
-                            if (rowsAffected == 0)
+                            using (SqlCommand command = new SqlCommand(
+                                updateTicketQuery, connection, transaction))
                             {
-                                throw new Exception("This ticket is no longer active.");
+                                command.Parameters.AddWithValue("@ExitTime", exitTime);
+                                command.Parameters.AddWithValue("@Fee", finalFee);
+                                command.Parameters.AddWithValue("@TicketId", ticketId);
+
+                                int rowsAffected = command.ExecuteNonQuery();
+
+                                if (rowsAffected == 0)
+                                {
+                                    throw new Exception("This ticket is no longer active.");
+                                }
                             }
+
+                            string updateSlotQuery = @"
+                        UPDATE Slots
+                        SET Status = 'Free'
+                        WHERE SlotId = @SlotId";
+
+                            using (SqlCommand command = new SqlCommand(
+                                updateSlotQuery, connection, transaction))
+                            {
+                                command.Parameters.AddWithValue("@SlotId", slotId);
+                                command.ExecuteNonQuery();
+                            }
+
+                            transaction.Commit();
+
+                            MessageBox.Show(
+                                $"Vehicle exited successfully!\nTotal Fee: {finalFee:0.00} EGP",
+                                "Success",
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Information
+                            );
+
+                            RefreshData();
                         }
-
-                        string updateSlotQuery = @"
-                    UPDATE Slots
-                    SET Status = 'Free'
-                    WHERE SlotId = @SlotId";
-
-                        using (SqlCommand command = new SqlCommand(
-                            updateSlotQuery, connection, transaction))
+                        catch (Exception ex)
                         {
-                            command.Parameters.AddWithValue("@SlotId", slotId);
-                            command.ExecuteNonQuery();
+                            transaction.Rollback();
+                            MessageBox.Show(ex.Message, "Exit Error");
                         }
-
-                        transaction.Commit();
-
-                        MessageBox.Show(
-                            $"Vehicle exited successfully!\nTotal Fee: {finalFee:0.00} EGP",
-                            "Success",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Information
-                        );
-
-                        RefreshData();
-                    }
-                    catch (Exception ex)
-                    {
-                        transaction.Rollback();
-                        MessageBox.Show(ex.Message, "Exit Error");
                     }
                 }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Database Error");
             }
         }
         private void lblRate_Click(object? sender, EventArgs e)

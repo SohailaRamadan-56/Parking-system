@@ -44,8 +44,10 @@ namespace Parking_System
 
             Button btnPay = new Button();
             btnPay.Text = "Pay ticket";
-            btnPay.Size = new Size(94, 29);
-            btnPay.Location = new Point(871, 45);
+            btnPay.Size = btnDelete.Size;
+            btnPay.Location = new Point(btnDelete.Left, btnDelete.Bottom + 6);
+            dtpFrom.Format = DateTimePickerFormat.Short;
+            dtpTo.Format = DateTimePickerFormat.Short;
             btnPay.BackColor = Color.FromArgb(52, 120, 180);
             btnPay.ForeColor = Color.White;
             btnPay.FlatStyle = FlatStyle.Flat;

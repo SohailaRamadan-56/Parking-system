@@ -84,7 +84,7 @@ namespace Parking_System
             dgvReports.ReadOnly = true;
             dgvReports.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
 
-            dgvReports.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            dgvReports.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells;
             dgvReports.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(36, 52, 71);
             dgvReports.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
 
@@ -156,8 +156,8 @@ namespace Parking_System
                         ), 0
                     ) AS AverageHours
                 FROM Tickets
-                WHERE EntryTime >= @FromDate
-                AND EntryTime < @ToDate";
+                WHERE ExitTime >= @FromDate
+                AND ExitTime < @ToDate";
 
                     decimal totalRevenue;
                     int exitedCars;
@@ -326,13 +326,13 @@ namespace Parking_System
 
             string query = @"
         SELECT
-            CAST(EntryTime AS DATE) AS ReportDate,
+            CAST(ExitTime AS DATE) AS ReportDate,
             SUM(Fee) AS Revenue
         FROM Tickets
         WHERE ExitTime IS NOT NULL
-        AND EntryTime >= @FromDate
-        AND EntryTime < @ToDate
-        GROUP BY CAST(EntryTime AS DATE)
+        AND ExitTime >= @FromDate
+        AND ExitTime < @ToDate
+        GROUP BY CAST(ExitTime AS DATE)
         ORDER BY ReportDate";
 
             try

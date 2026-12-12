@@ -2,12 +2,61 @@
 
 A Windows Forms parking management system (C#, .NET 8, SQL Server). It manages vehicles, parking slots and tickets (entry, exit, fee calculation), provides reports with charts, and includes a TCP client/server module so several gates can work against one central server.
 
+**Project name:** Parking Management System (CS312 - Modern Development Tools, Team 28)
+
+## Problem Definition and Requirements
+
+**Problem.** Parking lots that record vehicles, slots and payments on paper lose track of which slots are free, calculate fees inconsistently and cannot produce reliable daily statistics. When the lot has several gates, each gate also needs to know the current number of free slots.
+
+**Goal.** A desktop application that manages vehicles, parking slots and tickets in one SQL Server database, calculates the parking fee automatically and shows reports, and lets several entry/exit gates work against one central server over TCP.
+
+**Target users and main actors.** The parking administrator (main application) and gate operators (gate client). The control room runs the server.
+
+**Main requirements.**
+1. Log in before using the system.
+2. Manage vehicles: add, update, delete, search by plate, owner or phone, and filter by vehicle type, with input validation.
+3. View parking slots as a visual map and filter them by status (Free / Occupied).
+4. Register vehicle entry (the operator chooses a free slot in the main application; the server assigns one automatically for gates) and exit (calculates the fee: 50 EGP per started hour) inside a database transaction.
+5. View, filter, pay and delete tickets.
+6. Reports: revenue, number of cars that exited, average stay, current occupancy, daily revenue and daily exits charts, and CSV export.
+7. Keep the interface responsive during long operations (export, live occupancy), with progress and cancellation.
+8. Let several gates register entries and exits through a central TCP server without booking the same slot twice.
+
+## Project Objectives
+
+- Replace paper records with one database for vehicles, slots and tickets.
+- Calculate parking fees automatically and consistently (50 EGP per started hour).
+- Show which slots are free at any time.
+- Provide revenue and usage reports with charts and CSV export.
+- Let several gates work against one central server.
+
+## Technologies Used
+
+- C# on .NET 8, Windows Forms, GDI+ (`System.Drawing`)
+- Microsoft SQL Server Express, ADO.NET (`Microsoft.Data.SqlClient` 5.2.2)
+- TCP sockets (`TcpListener`, `TcpClient`)
+- `Thread`, `Task`, `async/await`, `lock`, `SemaphoreSlim`, `CancellationToken`
+- Visual Studio 2022, Git and GitHub
+
+## Main Modules and Features
+
+| Module | Features |
+|---|---|
+| Login | Username and password check, show password |
+| Dashboard | Total, occupied and free slots, revenue, navigation |
+| Vehicles | Add, update, delete, search, filter by type, validation |
+| Slots | Search, filter by zone and status, GDI+ parking map |
+| Entry / Exit | Register entry and exit, fee calculation, transactions |
+| Tickets | Filter by plate, status and date, pay, delete completed tickets |
+| Reports | Statistics, GDI+ charts, live occupancy, CSV export |
+| Server and Client | Several gates working against one central server |
+
 ## Database Setup
 
 1. Install SQL Server Express and SQL Server Management Studio.
-2. Open `ParkingDB.sql` in SSMS and execute it. It creates the `ParkingDB` database with the `Vehicles`, `Slots` and `Tickets` tables and sample data.
+2. Open `ParkingDB.sql` in SSMS and execute it. It creates the `ParkingDB` database with the `Vehicles`, `Slots` and `Tickets` tables and sample data. Run it on a server that does not already have a `ParkingDB` database.
 3. The connection string is in `DatabaseHelper.cs`:
-   `Server=.\SQLEXPRESS;Database=ParkingDB;Trusted_Connection=True;`
+   `Server=.\SQLEXPRESS;Database=ParkingDB;Trusted_Connection=True;TrustServerCertificate=True;Encrypt=True;`
    If your SQL Server instance has a different name, change the `Server` value (examples: `localhost`, `(localdb)\MSSQLLocalDB`, `YOUR-PC\SQLEXPRESS`). There is only one `DatabaseHelper.cs`; the `ParkingServer` project links to the same file, so changing it once is enough.
 
 ## Building and Running
@@ -20,6 +69,17 @@ Requirements: Visual Studio 2022, .NET 8 SDK, SQL Server Express.
    - `ParkingServer`: the TCP server (control room).
    - `ParkingClient`: the TCP client (entry/exit gate).
 3. Set `Parking System` as the startup project and run (F5).
+
+## IP Address and Port Configuration
+
+| Setting | Value |
+|---|---|
+| Server listens on | All network interfaces of the server computer |
+| Default port | `5000` (the server accepts 1024 to 65535) |
+| Client address, same computer | `127.0.0.1` |
+| Client address, another computer | The server's IPv4 address (run `ipconfig` on the server) |
+
+Allow the port in Windows Firewall on the server computer when gates run on other computers. Only the server and the main application connect to SQL Server; the gate client does not.
 
 ## Login
 
@@ -74,24 +134,6 @@ Implemented in `ReportExport.cs`, `OccupancyMonitor.cs` and `ReportForm.cs` (Rep
 | `FREE` | `FREE\|n` (also broadcast to all gates) |
 | `MSG\|text` | `ECHO\|text` |
 | | `BROADCAST\|text`, `SERVERMSG\|text` |
-
-## Problem Definition and Requirements
-
-**Problem.** Parking lots that record vehicles, slots and payments on paper lose track of which slots are free, calculate fees inconsistently and cannot produce reliable daily statistics. When the lot has several gates, each gate also needs to know the current number of free slots.
-
-**Goal.** A desktop application that manages vehicles, parking slots and tickets in one SQL Server database, calculates the parking fee automatically and shows reports, and lets several entry/exit gates work against one central server over TCP.
-
-**Users.** The parking administrator (main application) and gate operators (gate client). The control room runs the server.
-
-**Main requirements.**
-1. Log in before using the system.
-2. Manage vehicles: add, update, delete, search by plate, owner or phone, and filter by vehicle type, with input validation.
-3. View parking slots as a visual map and filter them by status (Free / Occupied).
-4. Register vehicle entry (assigns a free slot) and exit (calculates the fee: 50 EGP per started hour) inside a database transaction.
-5. View, filter, pay and delete tickets.
-6. Reports: revenue, number of cars that exited, average stay, current occupancy, daily revenue and daily exits charts, and CSV export.
-7. Keep the interface responsive during long operations (export, live occupancy), with progress and cancellation.
-8. Let several gates register entries and exits through a central TCP server without booking the same slot twice.
 
 ## Database Design (ERD)
 
