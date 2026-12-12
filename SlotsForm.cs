@@ -239,7 +239,7 @@ namespace Parking_System
 
             if (selectedZone == "All" || selectedZone == "B")
             {
-                int zoneBY = selectedZone == "All" ? 270 : 85;
+                int zoneBY = selectedZone == "All" ? 290 : 85;
 
                 g.DrawString("Zone B", titleFont, titleBrush, 20, zoneBY - 30);
 

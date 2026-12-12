@@ -8,7 +8,6 @@ namespace Parking_System
 
         private readonly TimeSpan _interval;
         private readonly object _lock = new();
-        private Snapshot _latest_V2;
         private Snapshot _latest;
 
         private Thread? _thread;
